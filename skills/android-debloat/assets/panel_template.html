@@ -1,0 +1,2154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Android Debloat Review Panel</title>
+<style>
+  :root {
+    --bg: #0e1116;
+    --panel: #161b22;
+    --card: #1c222b;
+    --border: #2a313c;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #58a6ff;
+    --green: #2ea043;
+    --green-soft: rgba(46, 160, 67, 0.16);
+    --red: #f85149;
+    --red-soft: rgba(248, 81, 73, 0.16);
+    --amber: #d29922;
+    --amber-soft: rgba(210, 153, 34, 0.16);
+    --purple: #a371f7;
+    --purple-soft: rgba(163, 113, 247, 0.16);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", "Noto Sans SC", "Noto Sans JP", "Noto Sans KR", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 7px 12px; transition: background .12s, border-color .12s; }
+  button:hover:not(:disabled) { border-color: var(--accent); background: #222934; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: var(--accent); color: #0b1016; border-color: var(--accent); font-weight: 600; }
+  .btn-primary:hover:not(:disabled) { background: #79b8ff; }
+  .btn-danger { background: var(--red); color: #fff; border-color: var(--red); font-weight: 600; }
+  .btn-danger:hover:not(:disabled) { background: #ff6b63; }
+  .btn-keep { border-color: var(--green); color: #7ee787; }
+  .btn-keep:hover:not(:disabled) { background: var(--green-soft); }
+  .btn-keep.active { background: var(--green); color: #fff; border-color: var(--green); font-weight: 700; }
+  .btn-delete { border-color: var(--red); color: #ffa198; }
+  .btn-delete:hover:not(:disabled) { background: var(--red-soft); }
+  .btn-delete.active { background: var(--red); color: #fff; border-color: var(--red); font-weight: 700; }
+  .btn-ask { border-color: var(--purple); color: #d2a8ff; }
+  .btn-ask:hover:not(:disabled) { background: var(--purple-soft); }
+  .btn-ask.active { background: var(--purple); color: #fff; border-color: var(--purple); font-weight: 700; }
+  .ask-result-card.chosen-keep { border-color: rgba(46, 160, 67, 0.65); background: rgba(46, 160, 67, 0.08); }
+  .ask-result-card.chosen-delete { border-color: rgba(248, 81, 73, 0.65); background: rgba(248, 81, 73, 0.08); }
+
+  .app { display: flex; flex-direction: column; height: 100vh; }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+  }
+  .device-info { display: flex; flex-direction: column; gap: 2px; min-width: 180px; }
+  .device-title { font-weight: 700; font-size: 15px; }
+  .device-sub { color: var(--muted); font-size: 12px; }
+  .stats { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pill { font-size: 12px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); }
+  .pill.del { color: #ffa198; border-color: rgba(248,81,73,.4); }
+  .pill.keep { color: #7ee787; border-color: rgba(46,160,67,.4); }
+  .pill.ask { color: #d2a8ff; border-color: rgba(163,113,247,.4); }
+  .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  select.mode-select { background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 13px; }
+  .conn-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--amber); margin-right: 4px; vertical-align: middle; }
+  .conn-dot.live { background: var(--green); }
+
+  .main { display: grid; grid-template-columns: 340px 1fr; flex: 1; min-height: 0; }
+  aside { display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--panel); min-height: 0; }
+  .controls { padding: 10px 12px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+  .search { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; }
+  .search:focus { outline: none; border-color: var(--accent); }
+  .filter-row { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chip { font-size: 11px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--muted); }
+  .chip.active { color: var(--text); border-color: var(--accent); background: rgba(88,166,255,.15); font-weight: 600; }
+  .pkg-list { flex: 1; overflow-y: auto; padding: 6px; }
+  .pkg-item {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+    padding: 8px 10px; border-radius: 6px; border: 1px solid transparent; cursor: pointer; margin-bottom: 2px;
+  }
+  .pkg-item:hover { background: var(--card); }
+  .pkg-item.selected { background: rgba(88,166,255,.12); border-color: rgba(88,166,255,.45); }
+  .pkg-item-main { min-width: 0; }
+  .pkg-item-label { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pkg-item-id { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .state-dot { font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 4px; flex-shrink: 0; }
+  .state-delete { background: var(--red-soft); color: #ffa198; }
+  .state-keep { background: var(--green-soft); color: #7ee787; }
+  .state-ask { background: var(--purple-soft); color: #d2a8ff; }
+  .state-locked { background: rgba(139,148,158,.2); color: var(--muted); }
+  .state-risk { background: rgba(248,81,73,.28); color: #ff7b72; border: 1px solid rgba(248,81,73,.55); }
+  .state-caution { background: var(--amber-soft); color: #f2cc60; border: 1px solid rgba(210,153,34,.5); }
+  .state-safe { background: var(--green-soft); color: #7ee787; border: 1px solid rgba(46,160,67,.5); }
+  .ask-result-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
+  .ask-result-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .ask-result-body { font-size: 13px; line-height: 1.5; white-space: pre-wrap; color: var(--text); }
+  .ask-result-actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+  .review-row.flagged { border-color: rgba(248,81,73,.55); background: rgba(248,81,73,.08); }
+  .review-row.caution { border-color: rgba(210,153,34,.5); background: rgba(210,153,34,.08); }
+  .review-row.safe { border-color: rgba(46,160,67,.45); background: rgba(46,160,67,.06); }
+  .review-note { font-size: 12px; color: #f2cc60; margin-top: 4px; }
+  .review-note.danger { color: #ff7b72; }
+  .review-note.safe { color: #7ee787; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes stripeMove { from { background-position: 0 0; } to { background-position: 32px 0; } }
+  @keyframes pulseDot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(0.85); } }
+  .live-head { display: flex; align-items: center; gap: 12px; }
+  .spinner { width: 22px; height: 22px; border: 3px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .75s linear infinite; flex-shrink: 0; }
+  .spinner.done { animation: none; border-color: var(--green); background: var(--green); position: relative; }
+  .spinner.err { animation: none; border-color: var(--red); background: var(--red); }
+  .live-status-text { font-weight: 700; font-size: 15px; }
+  .live-sub { font-size: 12px; color: var(--muted); font-family: var(--mono); word-break: break-all; }
+  .progress-track { width: 100%; height: 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+  .progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #2ea043, #58a6ff); background-size: 32px 100%; transition: width .22s ease; }
+  .progress-fill.running { background-image: repeating-linear-gradient(-45deg, #2f81f7 0 10px, #58a6ff 10px 20px); animation: stripeMove .8s linear infinite; }
+  .progress-fill.done { background: var(--green); }
+  .progress-fill.err { background: var(--red); }
+  .live-log { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+  .live-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-family: var(--mono); font-size: 12px; padding: 5px 8px; border-radius: 5px; background: var(--panel); }
+  .live-row.running { border-left: 3px solid var(--accent); animation: pulseDot 1s ease-in-out infinite; }
+  .live-row.ok { border-left: 3px solid var(--green); color: #7ee787; }
+  .live-row.fail { border-left: 3px solid var(--red); color: #ffa198; }
+
+  section.viewer { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; overflow-y: auto; position: relative; }
+  .card {
+    width: 100%; max-width: 720px; background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 24px; display: flex; flex-direction: column; gap: 16px;
+  }
+  .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+  .card-label { font-size: 22px; font-weight: 700; margin: 0; }
+  .card-pkg {
+    font-family: var(--mono); font-size: 13px; color: var(--accent); background: var(--bg);
+    border: 1px solid var(--border); padding: 4px 8px; border-radius: 6px; display: inline-block; margin-top: 6px; cursor: pointer;
+  }
+  .badges { display: flex; gap: 6px; flex-wrap: wrap; }
+  .badge { font-size: 11px; font-weight: 600; text-transform: uppercase; padding: 3px 8px; border-radius: 4px; border: 1px solid var(--border); }
+  .b-delete { color: #ffa198; background: var(--red-soft); border-color: rgba(248,81,73,.4); }
+  .b-replace { color: #79c0ff; background: rgba(88,166,255,.15); border-color: rgba(88,166,255,.4); }
+  .b-caution { color: #e3b341; background: var(--amber-soft); border-color: rgba(210,153,34,.4); }
+  .b-unlisted { color: #c9d1d9; background: rgba(139,148,158,.15); }
+  .b-unsafe { color: #ffa198; background: rgba(248,81,73,.25); border-color: var(--red); }
+  .b-meta { color: var(--muted); background: var(--bg); }
+
+  .desc-box { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; line-height: 1.55; white-space: pre-wrap; }
+  .desc-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .callout { border-radius: 8px; padding: 12px 14px; font-size: 13px; line-height: 1.45; white-space: pre-wrap; }
+  .callout.warn { background: var(--amber-soft); border: 1px solid rgba(210,153,34,.45); color: #f2cc60; }
+  .callout.lock { background: var(--red-soft); border: 1px solid rgba(248,81,73,.45); color: #ffa198; }
+  .callout.info { background: rgba(88,166,255,.1); border: 1px solid rgba(88,166,255,.35); color: #a5d6ff; }
+
+  .ask-box { display: flex; gap: 8px; align-items: center; }
+  .ask-box input { flex: 1; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; font-size: 13px; }
+  .action-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--border); }
+  .action-group { display: flex; gap: 8px; flex-wrap: wrap; }
+  .kbd { font-family: var(--mono); font-size: 10px; opacity: .75; margin-left: 4px; border: 1px solid currentColor; padding: 0 4px; border-radius: 3px; }
+  .hint { font-size: 12px; color: var(--muted); text-align: center; margin-top: 10px; }
+
+  .drop-overlay {
+    display: none; position: fixed; inset: 0; background: rgba(14,17,22,.88); z-index: 90;
+    align-items: center; justify-content: center; border: 3px dashed var(--accent); font-size: 20px; font-weight: 700;
+  }
+  .drop-overlay.show { display: flex; }
+
+  .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.68); z-index: 100; align-items: center; justify-content: center; padding: 20px; }
+  .modal-bg.show { display: flex; }
+  .modal { width: 100%; max-width: 760px; max-height: 86vh; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
+  .modal-head { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+  .modal-body { padding: 16px 18px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 14px; }
+  .modal-foot { padding: 12px 18px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .review-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .review-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; background: var(--card); border: 1px solid var(--border); border-radius: 6px; }
+  .review-row code { font-family: var(--mono); font-size: 12px; color: var(--accent); }
+  pre.cmd { background: var(--bg); border: 1px solid var(--border); padding: 10px 12px; border-radius: 6px; overflow-x: auto; font-family: var(--mono); font-size: 12px; margin: 0; }
+  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #238636; color: #fff; padding: 8px 16px; border-radius: 999px; font-weight: 600; font-size: 13px; display: none; z-index: 200; }
+  .toast.err { background: var(--red); }
+  .toast.show { display: block; }
+  .empty { color: var(--muted); text-align: center; padding: 40px 20px; }
+
+  @media (max-width: 820px) {
+    .main { grid-template-columns: 1fr; grid-template-rows: 260px 1fr; }
+    aside { border-right: none; border-bottom: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="device-info">
+      <div class="device-title" id="devTitle">Drop scan.json to begin</div>
+      <div class="device-sub" id="devSub"><span class="conn-dot" id="connDot"></span><span id="connLabel">Checking local server...</span></div>
+    </div>
+    <div class="stats">
+      <span class="pill" id="statProgress">Reviewed 0 / 0</span>
+      <span class="pill del" id="statDelete">Delete: 0</span>
+      <span class="pill keep" id="statKeep">Keep: 0</span>
+      <span class="pill ask" id="statAsk">Ask AI: 0</span>
+    </div>
+    <div class="header-actions">
+      <select class="mode-select" id="langSelect" title="Language"></select>
+      <select class="mode-select" id="modeSelect" title="Removal mode">
+        <option value="uninstall">Uninstall (--user 0, reversible)</option>
+        <option value="disable">Disable (--user 0)</option>
+      </select>
+      <input type="file" id="fileInput" accept=".json,application/json" multiple hidden>
+      <button id="btnRescan" style="display:none;">↻ Refresh</button>
+      <button id="btnLoadJson">Drop / Load JSON</button>
+      <button id="btnAskQueue">Ask AI Queue</button>
+      <button class="btn-ask" id="btnAskResult" style="display:none;">Ask AI Result</button>
+      <button class="btn-primary" id="btnReview">Review &amp; Send JSON</button>
+    </div>
+  </header>
+
+  <div class="main">
+    <aside>
+      <div class="controls">
+        <input class="search" id="searchInput" type="search" placeholder="Search label, package ID, description...">
+        <div class="filter-row" id="tierFilters"></div>
+        <div class="filter-row" id="stateFilters"></div>
+      </div>
+      <div class="pkg-list" id="pkgList"></div>
+    </aside>
+
+    <section class="viewer" id="viewer">
+      <div class="empty" id="emptyState"></div>
+      <div id="cardWrap" style="display:none; width:100%; max-width:720px;">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h1 class="card-label" id="cLabel"></h1>
+              <span class="card-pkg" id="cId" title="Click to copy package ID"></span>
+            </div>
+            <div class="badges" id="cBadges"></div>
+          </div>
+
+          <div class="desc-box">
+            <div class="desc-head">
+              <span id="cDescTitle">What this app does</span>
+              <span id="cDescSrc"></span>
+            </div>
+            <div id="cDesc"></div>
+          </div>
+
+          <div id="cCallouts"></div>
+
+          <div class="ask-box">
+            <input id="cNote" type="text" placeholder="Optional note/question for AI about this package...">
+            <button class="btn-ask" id="btnCopyPrompt">Copy AI Prompt</button>
+          </div>
+
+          <div class="action-bar">
+            <div class="action-group">
+              <button id="btnPrev">← Prev</button>
+              <button id="btnNext">Next →</button>
+            </div>
+            <div class="action-group">
+              <button class="btn-ask" id="btnAsk">Ask AI <span class="kbd">A</span></button>
+              <button class="btn-keep" id="btnKeep">Keep <span class="kbd">K</span></button>
+              <button class="btn-delete" id="btnDelete">Delete <span class="kbd">D</span></button>
+            </div>
+          </div>
+        </div>
+        <div class="hint" id="hintBar"></div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div class="drop-overlay" id="dropOverlay">Drop scan.json / descriptions.json / decisions.json</div>
+
+<div class="modal-bg" id="reviewModal">
+  <div class="modal">
+    <div class="modal-head">
+      <strong id="modalTitle">Review Decisions</strong>
+      <button id="btnCloseModal">Close</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="./scan.js"></script>
+<script>
+(() => {
+  const UI_STRINGS = {
+    en: {
+      name: 'English',
+      dropTitle: 'Drop scan.json to begin',
+      checkingServer: 'Checking local server...',
+      noScan: 'No scan loaded yet — drop scan.json',
+      live: 'Connected to local script',
+      standalone: 'Standalone file mode',
+      pkgsUnit: 'packages',
+      reviewed: 'Reviewed {done} / {total}',
+      deleteStat: 'Delete: {n}',
+      keepStat: 'Keep: {n}',
+      askStat: 'Ask AI: {n}',
+      modeUninstall: 'Uninstall (--user 0, reversible)',
+      modeDisable: 'Disable (--user 0)',
+      btnLoadJson: 'Drop / Load JSON',
+      btnAskQueue: 'Ask AI Queue',
+      btnReview: 'Review & Send JSON',
+      searchPlaceholder: 'Search label, package ID, description...',
+      tiers: { delete: 'Recommended (delete)', replace: 'Replace', caution: 'Caution', unlisted: 'Unlisted', unsafe: 'Unsafe / Locked', all: 'All' },
+      states: { all: 'All', unreviewed: 'Unreviewed', delete: 'To Delete', keep: 'Keep', ask: 'Ask AI' },
+      noMatches: 'No matching packages',
+      emptyViewer: 'Load a <code>scan.json</code> file or run <code>debloat_helper.py panel --dir &lt;run_dir&gt;</code>.',
+      descTitle: 'What this app does',
+      srcCurated: 'Curated list',
+      srcCustom: 'AI / Custom desc',
+      srcHeuristic: 'Heuristic fallback',
+      srcEnFallback: 'EN fallback (untranslated)',
+      badgeSystem: 'System',
+      badgePreload: 'Preload',
+      badgeDisabled: 'Already Disabled',
+      lockedPrefix: 'LOCKED: ',
+      lockCore: 'Protected core OS / HyperOS package. Removing can cause bootloop or brick.',
+      lockUnsafe: 'Marked unsafe in MuntashirAkon/android-debloat-list.',
+      warningPrefix: 'Warning: ',
+      dependsOn: 'Depends on: ',
+      requiredBy: 'Required by: ',
+      notePlaceholder: 'Optional note/question for AI about this package...',
+      copyPrompt: 'Copy AI Prompt',
+      prev: '← Prev',
+      next: 'Next →',
+      askAi: 'Ask AI',
+      keep: 'Keep',
+      del: 'Delete',
+      hint: 'Shortcuts: <code>K</code> Keep · <code>D</code> Delete · <code>A</code> Ask AI · <code>←</code>/<code>→</code> Prev/Next · Drag &amp; drop <code>scan.json</code>, <code>descriptions.&lt;lang&gt;.json</code>, or <code>decisions.json</code>.',
+      dropOverlay: 'Drop scan.json / descriptions.<lang>.json / decisions.json',
+      close: 'Close',
+      askModalTitle: 'Ask AI Queue ({n})',
+      askEmpty: 'No packages flagged yet. Press <code>A</code> or click <strong>Ask AI</strong> on any package card.',
+      remove: 'Remove',
+      copyCombined: 'Copy Combined Prompt',
+      saveQuestions: 'Save questions.json',
+      reviewModalTitle: 'Review & Send JSON ({n} to delete)',
+      switchKeep: 'Switch to Keep',
+      switchDelete: 'Switch to Delete',
+      keptSafeHeading: 'Kept — Actually safe to remove ({n})',
+      noDeletes: 'No packages marked for deletion yet.',
+      saveDecisionsServer: 'Send Result (save decisions.json)',
+      downloadDecisions: 'Send Result (download decisions.json)',
+      toastSentResult: 'Saved decisions.json + copied review prompt',
+      execBtn: 'Backup & Delete Selected Now ({n})',
+      executing: 'Backing up & applying...',
+      confirmExec: 'Back up and {mode} {n} package(s) on {device}?',
+      promptSingle: 'What does {id} ({label}) do on {phone}{os}, and is it safe to remove?{note}',
+      promptCombinedHead: 'On {device}, explain what each app does and if it is safe to remove:',
+      toastCopiedId: 'Copied package ID',
+      toastCopiedPrompt: 'Copied AI prompt',
+      toastFlaggedLive: 'Flagged for AI + saved questions.json + copied prompt',
+      toastFlagged: 'Flagged for AI + copied prompt',
+      toastUnflagged: 'Removed from Ask AI queue',
+      toastLocked: 'Locked unsafe package cannot be deleted',
+      toastMerged: 'Merged {n} {lang} description(s)',
+      uiOnly: 'UI',
+      askResultBtn: 'Ask AI Result ({n})',
+      askResultTitle: 'Ask AI Result',
+      askResultEmpty: 'No Ask AI results loaded yet.',
+      reviewCalloutDanger: 'AI Review — Risky to delete: ',
+      reviewCalloutCaution: 'AI Review — Caution: ',
+      reviewCalloutSafe: 'AI Review — Safe to delete: ',
+      verdictKeep: 'Recommend Keep',
+      verdictDelete: 'Safe to Delete',
+      verdictCaution: 'Caution',
+      toastLoadedReview: 'Loaded AI review ({n} flagged)',
+      toastLoadedAskResults: 'Loaded Ask AI Result ({n})',
+      btnRescan: '↻ Refresh',
+      btnRescanning: 'Scanning...',
+      toastRescanned: 'Rescanned: {n} packages installed'
+    },
+    'zh-TW': {
+      name: '繁體中文',
+      dropTitle: '拖放 scan.json 開始',
+      checkingServer: '正在檢查本機伺服器...',
+      noScan: '尚未載入掃描結果 — 請拖放 scan.json',
+      live: '已連線本機腳本',
+      standalone: '離線檔案模式',
+      pkgsUnit: '個套件',
+      reviewed: '已審閱 {done} / {total}',
+      deleteStat: '刪除: {n}',
+      keepStat: '保留: {n}',
+      askStat: '詢問 AI: {n}',
+      modeUninstall: '解除安裝 (--user 0，可還原)',
+      modeDisable: '停用 (--user 0)',
+      btnLoadJson: '拖放 / 載入 JSON',
+      btnAskQueue: '詢問 AI 清單',
+      btnReview: '檢視並匯出 JSON',
+      searchPlaceholder: '搜尋名稱、套件 ID 或說明...',
+      tiers: { delete: '建議刪除 (delete)', replace: '可替換 (replace)', caution: '謹慎 (caution)', unlisted: '未收錄 (unlisted)', unsafe: '危險 / 已鎖定', all: '全部' },
+      states: { all: '全部', unreviewed: '未審閱', delete: '待刪除', keep: '保留', ask: '詢問 AI' },
+      noMatches: '找不到符合的套件',
+      emptyViewer: '請載入 <code>scan.json</code> 或執行 <code>debloat_helper.py panel --dir &lt;run_dir&gt;</code>。',
+      descTitle: '這個 App 的用途',
+      srcCurated: '官方精選清單',
+      srcCustom: 'AI / 自訂說明',
+      srcHeuristic: '自動推斷說明',
+      srcEnFallback: '英文原文（尚未翻譯）',
+      badgeSystem: '系統',
+      badgePreload: '預裝',
+      badgeDisabled: '已停用',
+      lockedPrefix: '已鎖定：',
+      lockCore: '受保護的核心系統 / HyperOS 套件。移除可能導致開機迴圈或變磚。',
+      lockUnsafe: '在 MuntashirAkon/android-debloat-list 中標記為危險 (unsafe)。',
+      warningPrefix: '警告：',
+      dependsOn: '依賴項目：',
+      requiredBy: '被以下套件依賴：',
+      notePlaceholder: '可選：輸入想問 AI 的問題或備註...',
+      copyPrompt: '複製 AI 提問',
+      prev: '← 上一個',
+      next: '下一個 →',
+      askAi: '詢問 AI',
+      keep: '保留',
+      del: '刪除',
+      hint: '快捷鍵：<code>K</code> 保留 · <code>D</code> 刪除 · <code>A</code> 詢問 AI · <code>←</code>/<code>→</code> 切換 · 可直接拖放 <code>scan.json</code>、<code>descriptions.&lt;lang&gt;.json</code> 或 <code>decisions.json</code>。',
+      dropOverlay: '拖放 scan.json / descriptions.<lang>.json / decisions.json',
+      close: '關閉',
+      askModalTitle: '詢問 AI 清單 ({n})',
+      askEmpty: '尚未標記任何套件。按下 <code>A</code> 或點擊 <strong>詢問 AI</strong> 加入清單。',
+      remove: '移除',
+      copyCombined: '複製合併提問',
+      saveQuestions: '儲存 questions.json',
+      reviewModalTitle: '檢視並送出 JSON（待刪除 {n} 項）',
+      switchKeep: '改為保留',
+      switchDelete: '改為刪除',
+      keptSafeHeading: '目前保留，但其實可安全移除 ({n})',
+      noDeletes: '尚未標記要刪除的套件。',
+      saveDecisionsServer: '送出結果（儲存 decisions.json）',
+      downloadDecisions: '送出結果（下載 decisions.json）',
+      toastSentResult: '已送出並儲存 decisions.json，已複製通知文字',
+      execBtn: '立即備份並刪除所選 ({n})',
+      executing: '備份並執行中...',
+      confirmExec: '確定要備份並在 {device} 上 {mode} 這 {n} 個套件嗎？',
+      promptSingle: '{id}（{label}）在 {phone}{os} 上是什麼功能？移除安全嗎？{note}',
+      promptCombinedHead: '請說明以下每個 App 在 {device} 上的功能，以及移除是否安全：',
+      toastCopiedId: '已複製套件 ID',
+      toastCopiedPrompt: '已複製 AI 提問',
+      toastFlaggedLive: '已加入詢問清單、儲存 questions.json 並複製提問',
+      toastFlagged: '已加入詢問清單並複製提問',
+      toastUnflagged: '已從詢問清單移除',
+      toastLocked: '已鎖定的危險套件無法刪除',
+      toastMerged: '已合併 {n} 筆 {lang} 說明',
+      uiOnly: '僅介面',
+      askResultBtn: 'AI 詢問結果 ({n})',
+      askResultTitle: 'AI 詢問結果',
+      askResultEmpty: '尚未載入 AI 詢問結果。',
+      reviewCalloutDanger: 'AI 審查警告（建議保留）：',
+      reviewCalloutCaution: 'AI 審查提醒（請確認）：',
+      reviewCalloutSafe: 'AI 審查確認（可安全移除）：',
+      verdictKeep: '建議保留',
+      verdictDelete: '可安全刪除',
+      verdictCaution: '需謹慎評估',
+      toastLoadedReview: '已載入 AI 審查（標記 {n} 項）',
+      toastLoadedAskResults: '已載入 AI 詢問結果（{n} 項）',
+      btnRescan: '↻ 重新掃描',
+      btnRescanning: '掃描中...',
+      toastRescanned: '重新掃描完成：目前共 {n} 個套件'
+    },
+    'zh-CN': {
+      name: '简体中文',
+      dropTitle: '拖放 scan.json 开始',
+      checkingServer: '正在检查本地服务器...',
+      noScan: '尚未加载扫描结果 — 请拖放 scan.json',
+      live: '已连接本地脚本',
+      standalone: '离线文件模式',
+      pkgsUnit: '个包',
+      reviewed: '已审阅 {done} / {total}',
+      deleteStat: '删除: {n}',
+      keepStat: '保留: {n}',
+      askStat: '询问 AI: {n}',
+      modeUninstall: '卸载 (--user 0，可还原)',
+      modeDisable: '停用 (--user 0)',
+      btnLoadJson: '拖放 / 加载 JSON',
+      btnAskQueue: '询问 AI 列表',
+      btnReview: '检查并导出 JSON',
+      searchPlaceholder: '搜索名称、包名或说明...',
+      tiers: { delete: '建议删除 (delete)', replace: '可替换 (replace)', caution: '谨慎 (caution)', unlisted: '未收录 (unlisted)', unsafe: '危险 / 已锁定', all: '全部' },
+      states: { all: '全部', unreviewed: '未审阅', delete: '待删除', keep: '保留', ask: '询问 AI' },
+      noMatches: '没有匹配的包',
+      emptyViewer: '请加载 <code>scan.json</code> 或运行 <code>debloat_helper.py panel --dir &lt;run_dir&gt;</code>。',
+      descTitle: '这个应用的作用',
+      srcCurated: '官方精选列表',
+      srcCustom: 'AI / 自定义说明',
+      srcHeuristic: '自动推断说明',
+      srcEnFallback: '英文原文（未翻译）',
+      badgeSystem: '系统',
+      badgePreload: '预装',
+      badgeDisabled: '已停用',
+      lockedPrefix: '已锁定：',
+      lockCore: '受保护的核心系统 / HyperOS 组件。移除可能导致重启循环或变砖。',
+      lockUnsafe: '在 MuntashirAkon/android-debloat-list 中标记为危险 (unsafe)。',
+      warningPrefix: '警告：',
+      dependsOn: '依赖项：',
+      requiredBy: '被以下包依赖：',
+      notePlaceholder: '可选：输入想问 AI 的问题或备注...',
+      copyPrompt: '复制 AI 提问',
+      prev: '← 上一个',
+      next: '下一个 →',
+      askAi: '询问 AI',
+      keep: '保留',
+      del: '删除',
+      hint: '快捷键：<code>K</code> 保留 · <code>D</code> 删除 · <code>A</code> 询问 AI · <code>←</code>/<code>→</code> 切换 · 支持拖放 <code>scan.json</code>、<code>descriptions.&lt;lang&gt;.json</code> 或 <code>decisions.json</code>。',
+      dropOverlay: '拖放 scan.json / descriptions.<lang>.json / decisions.json',
+      close: '关闭',
+      askModalTitle: '询问 AI 列表 ({n})',
+      askEmpty: '尚未标记任何包。按 <code>A</code> 或点击 <strong>询问 AI</strong> 添加。',
+      remove: '移除',
+      copyCombined: '复制合并提问',
+      saveQuestions: '保存 questions.json',
+      reviewModalTitle: '检查并发送 JSON（待删除 {n} 项）',
+      switchKeep: '改为保留',
+      switchDelete: '改为删除',
+      keptSafeHeading: '当前保留，但其实可安全移除 ({n})',
+      noDeletes: '尚未标记要删除的包。',
+      saveDecisionsServer: '发送结果（保存 decisions.json）',
+      downloadDecisions: '发送结果（下载 decisions.json）',
+      toastSentResult: '已发送并保存 decisions.json，已复制通知文本',
+      execBtn: '立即备份并删除所选 ({n})',
+      executing: '备份并执行中...',
+      confirmExec: '确定要备份并在 {device} 上 {mode} 这 {n} 个包吗？',
+      promptSingle: '{id}（{label}）在 {phone}{os} 上是什么功能？移除安全吗？{note}',
+      promptCombinedHead: '请说明以下每个应用在 {device} 上的功能，以及移除是否安全：',
+      toastCopiedId: '已复制包名',
+      toastCopiedPrompt: '已复制 AI 提问',
+      toastFlaggedLive: '已加入询问列表、保存 questions.json 并复制提问',
+      toastFlagged: '已加入询问列表并复制提问',
+      toastUnflagged: '已从询问列表移除',
+      toastLocked: '已锁定的危险包无法删除',
+      toastMerged: '已合并 {n} 条 {lang} 说明',
+      uiOnly: '仅界面',
+      askResultBtn: 'AI 询问结果 ({n})',
+      askResultTitle: 'AI 询问结果',
+      askResultEmpty: '尚未加载 AI 询问结果。',
+      reviewCalloutDanger: 'AI 审查警告（建议保留）：',
+      reviewCalloutCaution: 'AI 审查提醒（请确认）：',
+      reviewCalloutSafe: 'AI 审查确认（可安全移除）：',
+      verdictKeep: '建议保留',
+      verdictDelete: '可安全删除',
+      verdictCaution: '需谨慎评估',
+      toastLoadedReview: '已加载 AI 审查（标记 {n} 项）',
+      toastLoadedAskResults: '已加载 AI 询问结果（{n} 项）',
+      btnRescan: '↻ 重新扫描',
+      btnRescanning: '扫描中...',
+      toastRescanned: '重新扫描完成：目前共 {n} 个包'
+    },
+    ja: {
+      name: '日本語',
+      dropTitle: 'scan.json をドロップして開始',
+      checkingServer: 'ローカルサーバー確認中...',
+      noScan: 'スキャン未読み込み — scan.json をドロップしてください',
+      live: 'ローカルスクリプト接続済み',
+      standalone: 'スタンドアロンモード',
+      pkgsUnit: '件',
+      reviewed: '確認済み {done} / {total}',
+      deleteStat: '削除: {n}',
+      keepStat: '維持: {n}',
+      askStat: 'AIに質問: {n}',
+      modeUninstall: 'アンインストール (--user 0, 復元可)',
+      modeDisable: '無効化 (--user 0)',
+      btnLoadJson: 'JSON読込 / ドロップ',
+      btnAskQueue: 'AI質問リスト',
+      btnReview: '確認してJSON送信',
+      searchPlaceholder: '名前・パッケージID・説明を検索...',
+      tiers: { delete: '削除推奨 (delete)', replace: '代替あり (replace)', caution: '注意 (caution)', unlisted: '未登録 (unlisted)', unsafe: '危険 / ロック', all: 'すべて' },
+      states: { all: 'すべて', unreviewed: '未確認', delete: '削除予定', keep: '維持', ask: 'AI質問' },
+      noMatches: '一致するパッケージなし',
+      emptyViewer: '<code>scan.json</code> を読み込むか、<code>debloat_helper.py panel --dir &lt;run_dir&gt;</code> を実行してください。',
+      descTitle: 'このアプリの役割',
+      srcCurated: 'キュレーション',
+      srcCustom: 'AI / カスタム説明',
+      srcHeuristic: '自動推定',
+      srcEnFallback: '英語原文（未翻訳）',
+      badgeSystem: 'システム',
+      badgePreload: 'プリインストール',
+      badgeDisabled: '無効済み',
+      lockedPrefix: 'ロック済み: ',
+      lockCore: '保護されたコア OS / HyperOS パッケージ。削除するとブートループの恐れがあります。',
+      lockUnsafe: 'MuntashirAkon/android-debloat-list で unsafe とマークされています。',
+      warningPrefix: '警告: ',
+      dependsOn: '依存先: ',
+      requiredBy: '依存元: ',
+      notePlaceholder: 'AIへの質問やメモ（任意）...',
+      copyPrompt: 'AIプロンプトをコピー',
+      prev: '← 前へ',
+      next: '次へ →',
+      askAi: 'AI質問',
+      keep: '維持',
+      del: '削除',
+      hint: 'ショートカット: <code>K</code> 維持 · <code>D</code> 削除 · <code>A</code> AI質問 · <code>←</code>/<code>→</code> 移動',
+      dropOverlay: 'scan.json / descriptions.<lang>.json / decisions.json をドロップ',
+      close: '閉じる',
+      askModalTitle: 'AI質問リスト ({n})',
+      askEmpty: 'マークされたパッケージはありません。',
+      remove: '外す',
+      copyCombined: 'まとめてコピー',
+      saveQuestions: 'questions.json を保存',
+      reviewModalTitle: '確認とJSON送信（削除 {n} 件）',
+      switchKeep: '維持に変更',
+      noDeletes: '削除予定のパッケージはありません。',
+      saveDecisionsServer: '結果を送信（decisions.json 保存）',
+      downloadDecisions: '結果を送信（decisions.json ダウンロード）',
+      toastSentResult: 'decisions.json を保存し通知文をコピーしました',
+      btnRescan: '↻ 再スキャン',
+      btnRescanning: 'スキャン中...',
+      toastRescanned: '再スキャン完了: {n} 件インストール済み',
+      askResultBtn: 'AI 回答結果 ({n})',
+      askResultTitle: 'AI 回答結果',
+      askResultEmpty: 'AI 回答結果はまだ読み込まれていません。',
+      reviewCalloutDanger: 'AI レビュー警告（削除注意）：',
+      reviewCalloutCaution: 'AI レビュー注意：',
+      reviewCalloutSafe: 'AI レビュー確認（安全に削除可能）：',
+      verdictKeep: '維持を推奨',
+      verdictDelete: '安全に削除可能',
+      verdictCaution: '注意',
+      toastLoadedReview: 'AI レビューを読み込みました（{n} 件）',
+      toastLoadedAskResults: 'AI 回答結果を読み込みました（{n} 件）',
+      execBtn: 'バックアップして削除 ({n})',
+      executing: 'バックアップ・実行中...',
+      confirmExec: '{device} で {n} 件をバックアップして {mode} しますか？',
+      promptSingle: '{phone}{os} で {id} ({label}) は何をするアプリですか？削除しても安全ですか？{note}',
+      promptCombinedHead: '{device} で以下の各アプリの機能と削除の安全性を説明してください:',
+      toastCopiedId: 'パッケージIDをコピーしました',
+      toastCopiedPrompt: 'AIプロンプトをコピーしました',
+      toastFlaggedLive: 'AI質問に追加・保存・コピーしました',
+      toastFlagged: 'AI質問に追加・コピーしました',
+      toastUnflagged: 'AI質問から外しました',
+      toastLocked: 'ロックされた危険なパッケージは削除できません',
+      toastMerged: '{lang} の説明を {n} 件統合しました',
+      uiOnly: 'UIのみ'
+    },
+    ko: {
+      name: '한국어',
+      dropTitle: 'scan.json을 드롭하여 시작',
+      checkingServer: '로컬 서버 확인 중...',
+      noScan: '스캔 파일 없음 — scan.json을 드롭하세요',
+      live: '로컬 스크립트 연결됨',
+      standalone: '오프라인 파일 모드',
+      pkgsUnit: '개 패키지',
+      reviewed: '검토 {done} / {total}',
+      deleteStat: '삭제: {n}',
+      keepStat: '유지: {n}',
+      askStat: 'AI 질문: {n}',
+      modeUninstall: '제거 (--user 0, 복원 가능)',
+      modeDisable: '비활성화 (--user 0)',
+      btnLoadJson: 'JSON 불러오기',
+      btnAskQueue: 'AI 질문 목록',
+      btnReview: '검토 및 JSON 전송',
+      searchPlaceholder: '이름, 패키지 ID, 설명 검색...',
+      tiers: { delete: '삭제 권장 (delete)', replace: '대체 가능 (replace)', caution: '주의 (caution)', unlisted: '미등록 (unlisted)', unsafe: '위험 / 잠김', all: '전체' },
+      states: { all: '전체', unreviewed: '미검토', delete: '삭제 예정', keep: '유지', ask: 'AI 질문' },
+      noMatches: '일치하는 패키지 없음',
+      emptyViewer: '<code>scan.json</code>을 불러오거나 <code>debloat_helper.py panel --dir &lt;run_dir&gt;</code>을 실행하세요.',
+      descTitle: '앱 설명',
+      srcCurated: '선별 목록',
+      srcCustom: 'AI / 사용자 설명',
+      srcHeuristic: '자동 추정',
+      srcEnFallback: '영문 원문 (미번역)',
+      badgeSystem: '시스템',
+      badgePreload: '사전 설치',
+      badgeDisabled: '비활성됨',
+      lockedPrefix: '잠김: ',
+      lockCore: '보호된 핵심 OS / HyperOS 패키지입니다. 제거 시 부트루프 위험이 있습니다.',
+      lockUnsafe: 'MuntashirAkon/android-debloat-list에서 unsafe로 표시됨.',
+      warningPrefix: '경고: ',
+      dependsOn: '의존성: ',
+      requiredBy: '필수 대상: ',
+      notePlaceholder: 'AI에게 물어볼 메모/질문(선택)...',
+      copyPrompt: 'AI 프롬프트 복사',
+      prev: '← 이전',
+      next: '다음 →',
+      askAi: 'AI 질문',
+      keep: '유지',
+      del: '삭제',
+      hint: '단축키: <code>K</code> 유지 · <code>D</code> 삭제 · <code>A</code> AI 질문 · <code>←</code>/<code>→</code> 이동',
+      dropOverlay: 'scan.json / descriptions.<lang>.json / decisions.json 드롭',
+      close: '닫기',
+      askModalTitle: 'AI 질문 목록 ({n})',
+      askEmpty: '표시된 패키지가 없습니다.',
+      remove: '제거',
+      copyCombined: '통합 프롬프트 복사',
+      saveQuestions: 'questions.json 저장',
+      reviewModalTitle: '검토 및 JSON 전송 (삭제 {n}개)',
+      switchKeep: '유지로 변경',
+      noDeletes: '삭제할 패키지가 없습니다.',
+      saveDecisionsServer: '결과 보내기 (decisions.json 저장)',
+      downloadDecisions: '결과 보내기 (decisions.json 다운로드)',
+      toastSentResult: 'decisions.json 저장 및 알림 문구 복사됨',
+      btnRescan: '↻ 다시 스캔',
+      btnRescanning: '스캔 중...',
+      toastRescanned: '다시 스캔 완료: {n}개 설치됨',
+      askResultBtn: 'AI 답변 결과 ({n})',
+      askResultTitle: 'AI 답변 결과',
+      askResultEmpty: '아직 AI 답변 결과가 없습니다.',
+      reviewCalloutDanger: 'AI 검토 경고 (삭제 위험): ',
+      reviewCalloutCaution: 'AI 검토 주의: ',
+      reviewCalloutSafe: 'AI 검토 확인 (안전하게 삭제 가능): ',
+      verdictKeep: '유지 권장',
+      verdictDelete: '안전하게 삭제',
+      verdictCaution: '주의',
+      toastLoadedReview: 'AI 검토 로드됨 ({n}개)',
+      toastLoadedAskResults: 'AI 답변 결과 로드됨 ({n}개)',
+      execBtn: '백업 후 선택 삭제 ({n})',
+      executing: '백업 및 실행 중...',
+      confirmExec: '{device}에서 {n}개를 백업하고 {mode}할까요?',
+      promptSingle: '{phone}{os}에서 {id} ({label})는 어떤 역할인가요? 제거해도 안전한가요?{note}',
+      promptCombinedHead: '{device}에서 아래 앱들의 역할과 제거 안전성을 설명해 주세요:',
+      toastCopiedId: '패키지 ID 복사됨',
+      toastCopiedPrompt: 'AI 프롬프트 복사됨',
+      toastFlaggedLive: 'AI 질문 표시 및 저장됨',
+      toastFlagged: 'AI 질문 표시 및 복사됨',
+      toastUnflagged: 'AI 질문에서 제거됨',
+      toastLocked: '잠긴 위험 패키지는 삭제할 수 없습니다',
+      toastMerged: '{lang} 설명 {n}개 병합됨',
+      uiOnly: 'UI만'
+    },
+    es: {
+      name: 'Español',
+      dropTitle: 'Suelta scan.json para empezar',
+      checkingServer: 'Comprobando servidor local...',
+      noScan: 'Sin escaneo — suelta scan.json',
+      live: 'Conectado al script local',
+      standalone: 'Modo archivo local',
+      pkgsUnit: 'paquetes',
+      reviewed: 'Revisados {done} / {total}',
+      deleteStat: 'Eliminar: {n}',
+      keepStat: 'Mantener: {n}',
+      askStat: 'Preguntar IA: {n}',
+      modeUninstall: 'Desinstalar (--user 0, reversible)',
+      modeDisable: 'Desactivar (--user 0)',
+      btnLoadJson: 'Cargar JSON',
+      btnAskQueue: 'Cola IA',
+      btnReview: 'Revisar y enviar JSON',
+      searchPlaceholder: 'Buscar nombre, ID o descripción...',
+      tiers: { delete: 'Recomendado (delete)', replace: 'Reemplazar', caution: 'Precaución', unlisted: 'Sin listar', unsafe: 'Peligroso / Bloqueado', all: 'Todos' },
+      states: { all: 'Todos', unreviewed: 'Sin revisar', delete: 'Eliminar', keep: 'Mantener', ask: 'Preguntar IA' },
+      noMatches: 'Sin coincidencias',
+      emptyViewer: 'Carga <code>scan.json</code> o ejecuta <code>debloat_helper.py panel --dir &lt;run_dir&gt;</code>.',
+      descTitle: 'Qué hace esta app',
+      srcCurated: 'Lista curada',
+      srcCustom: 'IA / Personalizada',
+      srcHeuristic: 'Estimada',
+      srcEnFallback: 'Texto EN (sin traducir)',
+      badgeSystem: 'Sistema',
+      badgePreload: 'Preinstalada',
+      badgeDisabled: 'Desactivada',
+      lockedPrefix: 'BLOQUEADO: ',
+      lockCore: 'Paquete crítico protegido. Eliminarlo puede causar bootloop.',
+      lockUnsafe: 'Marcado como unsafe en MuntashirAkon/android-debloat-list.',
+      warningPrefix: 'Aviso: ',
+      dependsOn: 'Depende de: ',
+      requiredBy: 'Requerido por: ',
+      notePlaceholder: 'Nota/pregunta opcional para la IA...',
+      copyPrompt: 'Copiar prompt IA',
+      prev: '← Ant',
+      next: 'Sig →',
+      askAi: 'Preguntar IA',
+      keep: 'Mantener',
+      del: 'Eliminar',
+      hint: 'Atajos: <code>K</code> Mantener · <code>D</code> Eliminar · <code>A</code> IA · <code>←</code>/<code>→</code> Navegar',
+      dropOverlay: 'Suelta scan.json / descriptions.<lang>.json / decisions.json',
+      close: 'Cerrar',
+      askModalTitle: 'Cola de IA ({n})',
+      askEmpty: 'No hay paquetes marcados.',
+      remove: 'Quitar',
+      copyCombined: 'Copiar prompt combinado',
+      saveQuestions: 'Guardar questions.json',
+      reviewModalTitle: 'Revisar y enviar JSON ({n} a eliminar)',
+      switchKeep: 'Cambiar a Mantener',
+      noDeletes: 'No hay paquetes para eliminar.',
+      saveDecisionsServer: 'Enviar resultado (guardar decisions.json)',
+      downloadDecisions: 'Enviar resultado (descargar decisions.json)',
+      toastSentResult: 'decisions.json guardado y mensaje copiado',
+      btnRescan: '↻ Re-escanear',
+      btnRescanning: 'Escaneando...',
+      toastRescanned: 'Re-escaneo listo: {n} paquetes',
+      askResultBtn: 'Resultado IA ({n})',
+      askResultTitle: 'Resultado IA',
+      askResultEmpty: 'Aún no hay resultados de IA.',
+      reviewCalloutDanger: 'Revisión IA — Riesgoso: ',
+      reviewCalloutCaution: 'Revisión IA — Precaución: ',
+      reviewCalloutSafe: 'Revisión IA — Seguro eliminar: ',
+      verdictKeep: 'Recomendar mantener',
+      verdictDelete: 'Seguro eliminar',
+      verdictCaution: 'Precaución',
+      toastLoadedReview: 'Revisión IA cargada ({n})',
+      toastLoadedAskResults: 'Resultados IA cargados ({n})',
+      execBtn: 'Respaldar y eliminar ({n})',
+      executing: 'Respaldando y ejecutando...',
+      confirmExec: '¿Respaldar y {mode} {n} paquete(s) en {device}?',
+      promptSingle: '¿Qué hace {id} ({label}) en {phone}{os} y es seguro eliminarlo?{note}',
+      promptCombinedHead: 'En {device}, explica qué hace cada app y si es seguro eliminarla:',
+      toastCopiedId: 'ID copiado',
+      toastCopiedPrompt: 'Prompt IA copiado',
+      toastFlaggedLive: 'Guardado en questions.json y copiado',
+      toastFlagged: 'Marcado para IA y copiado',
+      toastUnflagged: 'Quitado de la cola IA',
+      toastLocked: 'No se puede eliminar un paquete bloqueado',
+      toastMerged: '{n} descripciones ({lang}) fusionadas',
+      uiOnly: 'solo UI'
+    },
+    de: {
+      name: 'Deutsch',
+      dropTitle: 'scan.json ablegen zum Starten',
+      checkingServer: 'Prüfe lokalen Server...',
+      noScan: 'Kein Scan geladen — scan.json ablegen',
+      live: 'Mit lokalem Skript verbunden',
+      standalone: 'Dateimodus',
+      pkgsUnit: 'Pakete',
+      reviewed: 'Geprüft {done} / {total}',
+      deleteStat: 'Löschen: {n}',
+      keepStat: 'Behalten: {n}',
+      askStat: 'KI fragen: {n}',
+      modeUninstall: 'Deinstallieren (--user 0, umkehrbar)',
+      modeDisable: 'Deaktivieren (--user 0)',
+      btnLoadJson: 'JSON laden',
+      btnAskQueue: 'KI-Fragen',
+      btnReview: 'Prüfen & JSON senden',
+      searchPlaceholder: 'Name, Paket-ID, Beschreibung suchen...',
+      tiers: { delete: 'Empfohlen (delete)', replace: 'Ersetzen', caution: 'Vorsicht', unlisted: 'Ungelisted', unsafe: 'Unsicher / Gesperrt', all: 'Alle' },
+      states: { all: 'Alle', unreviewed: 'Offen', delete: 'Löschen', keep: 'Behalten', ask: 'KI fragen' },
+      noMatches: 'Keine Treffer',
+      emptyViewer: 'Lade <code>scan.json</code> oder starte <code>debloat_helper.py panel --dir &lt;run_dir&gt;</code>.',
+      descTitle: 'Funktion dieser App',
+      srcCurated: 'Kuratierte Liste',
+      srcCustom: 'KI / Eigene',
+      srcHeuristic: 'Heuristik',
+      srcEnFallback: 'EN-Original (unübersetzt)',
+      badgeSystem: 'System',
+      badgePreload: 'Vorinstalliert',
+      badgeDisabled: 'Deaktiviert',
+      lockedPrefix: 'GESPERRT: ',
+      lockCore: 'Geschütztes Kernpaket. Entfernen kann Bootloop verursachen.',
+      lockUnsafe: 'In MuntashirAkon/android-debloat-list als unsafe markiert.',
+      warningPrefix: 'Warnung: ',
+      dependsOn: 'Hängt ab von: ',
+      requiredBy: 'Benötigt von: ',
+      notePlaceholder: 'Optionale Notiz/Frage an die KI...',
+      copyPrompt: 'KI-Prompt kopieren',
+      prev: '← Zurück',
+      next: 'Weiter →',
+      askAi: 'KI fragen',
+      keep: 'Behalten',
+      del: 'Löschen',
+      hint: 'Tasten: <code>K</code> Behalten · <code>D</code> Löschen · <code>A</code> KI · <code>←</code>/<code>→</code> Navigation',
+      dropOverlay: 'scan.json / descriptions.<lang>.json / decisions.json ablegen',
+      close: 'Schließen',
+      askModalTitle: 'KI-Fragenliste ({n})',
+      askEmpty: 'Keine Pakete markiert.',
+      remove: 'Entfernen',
+      copyCombined: 'Kombinierten Prompt kopieren',
+      saveQuestions: 'questions.json speichern',
+      reviewModalTitle: 'Prüfen & JSON senden ({n} löschen)',
+      switchKeep: 'Behalten',
+      noDeletes: 'Keine Pakete zum Löschen markiert.',
+      saveDecisionsServer: 'Ergebnis senden (decisions.json speichern)',
+      downloadDecisions: 'Ergebnis senden (decisions.json laden)',
+      toastSentResult: 'decisions.json gespeichert & Hinweis kopiert',
+      btnRescan: '↻ Neu scannen',
+      btnRescanning: 'Scanne...',
+      toastRescanned: 'Neu gescannt: {n} Pakete',
+      askResultBtn: 'KI-Ergebnis ({n})',
+      askResultTitle: 'KI-Ergebnis',
+      askResultEmpty: 'Noch keine KI-Ergebnisse geladen.',
+      reviewCalloutDanger: 'KI-Prüfung — Riskant: ',
+      reviewCalloutCaution: 'KI-Prüfung — Vorsicht: ',
+      reviewCalloutSafe: 'KI-Prüfung — Sicher löschbar: ',
+      verdictKeep: 'Behalten empfohlen',
+      verdictDelete: 'Sicher löschbar',
+      verdictCaution: 'Vorsicht',
+      toastLoadedReview: 'KI-Prüfung geladen ({n})',
+      toastLoadedAskResults: 'KI-Ergebnisse geladen ({n})',
+      execBtn: 'Backup & Löschen ({n})',
+      executing: 'Backup & Ausführung...',
+      confirmExec: 'Backup erstellen und {n} Paket(e) auf {device} {mode}?',
+      promptSingle: 'Was macht {id} ({label}) auf {phone}{os} und ist das Entfernen sicher?{note}',
+      promptCombinedHead: 'Erkläre auf {device}, was jede App macht und ob das Entfernen sicher ist:',
+      toastCopiedId: 'Paket-ID kopiert',
+      toastCopiedPrompt: 'KI-Prompt kopiert',
+      toastFlaggedLive: 'In questions.json gespeichert und kopiert',
+      toastFlagged: 'Für KI markiert und kopiert',
+      toastUnflagged: 'Aus KI-Liste entfernt',
+      toastLocked: 'Gesperrtes Paket kann nicht gelöscht werden',
+      toastMerged: '{n} {lang}-Beschreibungen zusammengeführt',
+      uiOnly: 'nur UI'
+    },
+    fr: {
+      name: 'Français',
+      dropTitle: 'Déposez scan.json pour commencer',
+      checkingServer: 'Vérification du serveur local...',
+      noScan: 'Aucun scan — déposez scan.json',
+      live: 'Connecté au script local',
+      standalone: 'Mode fichier local',
+      pkgsUnit: 'paquets',
+      reviewed: 'Vérifiés {done} / {total}',
+      deleteStat: 'Supprimer : {n}',
+      keepStat: 'Garder : {n}',
+      askStat: 'IA : {n}',
+      modeUninstall: 'Désinstaller (--user 0, réversible)',
+      modeDisable: 'Désactiver (--user 0)',
+      btnLoadJson: 'Charger JSON',
+      btnAskQueue: 'File IA',
+      btnReview: 'Vérifier & envoyer JSON',
+      searchPlaceholder: 'Rechercher nom, ID ou description...',
+      tiers: { delete: 'Recommandé (delete)', replace: 'Remplacer', caution: 'Prudence', unlisted: 'Non listé', unsafe: 'Risqué / Verrouillé', all: 'Tous' },
+      states: { all: 'Tous', unreviewed: 'Non revus', delete: 'À supprimer', keep: 'Garder', ask: 'IA' },
+      noMatches: 'Aucun paquet correspondant',
+      emptyViewer: 'Chargez <code>scan.json</code> ou exécutez <code>debloat_helper.py panel --dir &lt;run_dir&gt;</code>.',
+      descTitle: 'À quoi sert cette app',
+      srcCurated: 'Liste curatée',
+      srcCustom: 'IA / Personnalisée',
+      srcHeuristic: 'Estimation',
+      srcEnFallback: 'Texte EN (non traduit)',
+      badgeSystem: 'Système',
+      badgePreload: 'Préinstallée',
+      badgeDisabled: 'Désactivée',
+      lockedPrefix: 'VERROUILLÉ : ',
+      lockCore: 'Paquet système critique protégé. La suppression peut causer un bootloop.',
+      lockUnsafe: 'Marqué unsafe dans MuntashirAkon/android-debloat-list.',
+      warningPrefix: 'Attention : ',
+      dependsOn: 'Dépend de : ',
+      requiredBy: 'Requis par : ',
+      notePlaceholder: 'Question/note optionnelle pour l’IA...',
+      copyPrompt: 'Copier prompt IA',
+      prev: '← Préc.',
+      next: 'Suiv. →',
+      askAi: 'Demander IA',
+      keep: 'Garder',
+      del: 'Supprimer',
+      hint: 'Raccourcis : <code>K</code> Garder · <code>D</code> Supprimer · <code>A</code> IA · <code>←</code>/<code>→</code> Naviguer',
+      dropOverlay: 'Déposez scan.json / descriptions.<lang>.json / decisions.json',
+      close: 'Fermer',
+      askModalTitle: 'File IA ({n})',
+      askEmpty: 'Aucun paquet marqué.',
+      remove: 'Retirer',
+      copyCombined: 'Copier le prompt combiné',
+      saveQuestions: 'Enregistrer questions.json',
+      reviewModalTitle: 'Vérifier & envoyer JSON ({n} à supprimer)',
+      switchKeep: 'Garder',
+      noDeletes: 'Aucun paquet marqué pour suppression.',
+      saveDecisionsServer: 'Envoyer le résultat (enregistrer decisions.json)',
+      downloadDecisions: 'Envoyer le résultat (télécharger decisions.json)',
+      toastSentResult: 'decisions.json enregistré et message copié',
+      btnRescan: '↻ Rescanner',
+      btnRescanning: 'Scan...',
+      toastRescanned: 'Rescan terminé : {n} paquets',
+      askResultBtn: 'Résultat IA ({n})',
+      askResultTitle: 'Résultat IA',
+      askResultEmpty: 'Aucun résultat IA chargé.',
+      reviewCalloutDanger: 'Revue IA — Risqué : ',
+      reviewCalloutCaution: 'Revue IA — Prudence : ',
+      reviewCalloutSafe: 'Revue IA — Sûr à supprimer : ',
+      verdictKeep: 'Garder recommandé',
+      verdictDelete: 'Sûr à supprimer',
+      verdictCaution: 'Prudence',
+      toastLoadedReview: 'Revue IA chargée ({n})',
+      toastLoadedAskResults: 'Résultats IA chargés ({n})',
+      execBtn: 'Sauvegarder & supprimer ({n})',
+      executing: 'Sauvegarde & exécution...',
+      confirmExec: 'Sauvegarder et {mode} {n} paquet(s) sur {device} ?',
+      promptSingle: 'Que fait {id} ({label}) sur {phone}{os} et est-il sûr de le supprimer ?{note}',
+      promptCombinedHead: 'Sur {device}, explique ce que fait chaque app et si la suppression est sûre :',
+      toastCopiedId: 'ID copié',
+      toastCopiedPrompt: 'Prompt IA copié',
+      toastFlaggedLive: 'Enregistré dans questions.json et copié',
+      toastFlagged: 'Marqué pour l’IA et copié',
+      toastUnflagged: 'Retiré de la file IA',
+      toastLocked: 'Paquet verrouillé impossible à supprimer',
+      toastMerged: '{n} descriptions ({lang}) fusionnées',
+      uiOnly: 'UI seul.'
+    }
+  };
+
+  const TIER_ORDER = ['delete', 'replace', 'caution', 'unlisted', 'unsafe'];
+  const STATE_KEYS = ['all', 'unreviewed', 'delete', 'keep', 'ask'];
+
+  function detectDefaultLang() {
+    try {
+      const saved = localStorage.getItem('android-debloat-lang');
+      if (saved && UI_STRINGS[saved]) return saved;
+    } catch (_) {}
+    const nav = (navigator.language || 'en').trim();
+    if (UI_STRINGS[nav]) return nav;
+    const low = nav.toLowerCase();
+    if (low.startsWith('zh-hk') || low.startsWith('zh-mo') || low.startsWith('zh-hant') || low.startsWith('zh-tw')) return 'zh-TW';
+    if (low.startsWith('zh')) return 'zh-CN';
+    const prefix = low.split('-')[0];
+    if (UI_STRINGS[prefix]) return prefix;
+    return 'en';
+  }
+
+  const state = {
+    serverLive: false,
+    lang: detectDefaultLang(),
+    scan: null,
+    allPkgs: [],
+    byId: {},
+    decisions: {},
+    askSet: new Set(),
+    aiReview: {},
+    askResults: {},
+    notes: {},
+    tier: 'delete',
+    decFilter: 'all',
+    query: '',
+    filtered: [],
+    selectedId: null,
+    mode: 'uninstall'
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function t(key, vars) {
+    const dict = UI_STRINGS[state.lang] || UI_STRINGS.en;
+    let s = dict[key] ?? UI_STRINGS.en[key] ?? key;
+    if (vars) {
+      for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v));
+    }
+    return s;
+  }
+
+  function locPkg(pkg) {
+    if (!pkg) return pkg;
+    if (state.lang !== 'en') {
+      const tr = pkg.i18n?.[state.lang];
+      if (tr && tr.description?.trim()) {
+        return {
+          ...pkg,
+          label: (tr.label || pkg.label).trim(),
+          description: tr.description.trim(),
+          warning: (tr.warning || pkg.warning || '').trim(),
+          _translated: true,
+        };
+      }
+      return { ...pkg, _translated: false, _enFallback: true };
+    }
+    return { ...pkg, _translated: false, _enFallback: false };
+  }
+
+  function locLockReason(pkg) {
+    const r = pkg.lock_reason || '';
+    if (r.includes('Protected core OS')) return t('lockCore');
+    if (r.includes('Marked unsafe')) return t('lockUnsafe');
+    return r || t('lockUnsafe');
+  }
+
+  function toast(msg, isErr = false) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.className = 'toast show' + (isErr ? ' err' : '');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.className = 'toast', 2600);
+  }
+
+  function renderStaticChrome() {
+    document.documentElement.lang = state.lang;
+    $('btnRescan').style.display = state.serverLive ? '' : 'none';
+    $('btnRescan').textContent = t('btnRescan');
+    $('btnLoadJson').textContent = t('btnLoadJson');
+    $('btnAskQueue').textContent = t('btnAskQueue');
+    const askResCount = Object.keys(state.askResults || {}).length;
+    $('btnAskResult').style.display = askResCount > 0 ? '' : 'none';
+    $('btnAskResult').textContent = t('askResultBtn', { n: askResCount });
+    $('btnReview').textContent = t('btnReview');
+    $('searchInput').placeholder = t('searchPlaceholder');
+    $('emptyState').innerHTML = t('emptyViewer');
+    $('cDescTitle').textContent = t('descTitle');
+    $('cNote').placeholder = t('notePlaceholder');
+    $('btnCopyPrompt').textContent = t('copyPrompt');
+    $('btnPrev').textContent = t('prev');
+    $('btnNext').textContent = t('next');
+    $('btnAsk').innerHTML = `${t('askAi')} <span class="kbd">A</span>`;
+    $('btnKeep').innerHTML = `${t('keep')} <span class="kbd">K</span>`;
+    $('btnDelete').innerHTML = `${t('del')} <span class="kbd">D</span>`;
+    $('hintBar').innerHTML = t('hint');
+    $('dropOverlay').textContent = t('dropOverlay');
+    $('btnCloseModal').textContent = t('close');
+    const ms = $('modeSelect');
+    ms.options[0].textContent = t('modeUninstall');
+    ms.options[1].textContent = t('modeDisable');
+    ms.value = state.mode;
+    if (!state.scan) {
+      $('devTitle').textContent = t('dropTitle');
+    } else {
+      const d = state.scan.device || {};
+      $('devTitle').textContent = `${d.marketname || d.model || 'Android Device'} (${d.model || d.device || '?'})`;
+      const osText = [d.android_version ? `Android ${d.android_version}` : '', d.hyperos ? `HyperOS ${d.hyperos}` : ''].filter(Boolean).join(' · ');
+      $('devSub').innerHTML = `<span class="conn-dot ${state.serverLive ? 'live' : ''}"></span>${state.serverLive ? t('live') : t('standalone')} · ${osText} · ${state.allPkgs.length} ${t('pkgsUnit')}`;
+    }
+  }
+
+  function renderLangSelect() {
+    const sel = $('langSelect');
+    const langs = new Set(Object.keys(UI_STRINGS));
+    for (const l of (state.scan?.available_langs || [])) langs.add(l);
+    for (const p of state.allPkgs) {
+      for (const l of Object.keys(p.i18n || {})) langs.add(l);
+    }
+    sel.innerHTML = '';
+    for (const code of langs) {
+      const opt = document.createElement('option');
+      opt.value = code;
+      const baseName = UI_STRINGS[code]?.name || code;
+      if (code !== 'en' && state.allPkgs.length) {
+        const count = state.allPkgs.filter((p) => p.i18n?.[code]?.description?.trim()).length;
+        opt.textContent = count > 0 ? `${baseName} (${count}/${state.allPkgs.length})` : `${baseName} (${t('uiOnly')})`;
+      } else {
+        opt.textContent = baseName;
+      }
+      sel.appendChild(opt);
+    }
+    if (!langs.has(state.lang)) state.lang = 'en';
+    sel.value = state.lang;
+  }
+
+  function storageKey() {
+    const serial = state.scan?.device?.serial || state.scan?.device?.model || 'default';
+    return `android-debloat-decisions-${serial}`;
+  }
+
+  function saveLocal() {
+    if (!state.scan) return;
+    try {
+      localStorage.setItem(storageKey(), JSON.stringify({
+        mode: state.mode,
+        decisions: state.decisions,
+        ask: Array.from(state.askSet),
+        notes: state.notes
+      }));
+    } catch (_) {}
+  }
+
+  function loadLocal() {
+    if (!state.scan) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey()) || 'null');
+      if (!saved) return;
+      if (saved.mode) state.mode = saved.mode;
+      if (saved.decisions) state.decisions = saved.decisions;
+      if (Array.isArray(saved.ask)) state.askSet = new Set(saved.ask);
+      if (saved.notes) state.notes = saved.notes;
+    } catch (_) {}
+  }
+
+  function applySavedDecisionsObj(dec) {
+    if (!dec) return;
+    if (dec.mode) state.mode = dec.mode;
+    if (Array.isArray(dec.delete)) {
+      dec.delete.forEach((id) => {
+        if (state.byId[id] && !state.byId[id].locked) state.decisions[id] = 'delete';
+      });
+    }
+    if (Array.isArray(dec.keep)) {
+      dec.keep.forEach((id) => {
+        if (state.byId[id]) state.decisions[id] = 'keep';
+      });
+    }
+    if (Array.isArray(dec.ask)) {
+      dec.ask.forEach((item) => {
+        const id = typeof item === 'string' ? item : item?.id;
+        if (id && state.byId[id]) {
+          state.askSet.add(id);
+          if (item?.note) state.notes[id] = item.note;
+        }
+      });
+    }
+    $('modeSelect').value = state.mode;
+  }
+
+  function ingestScan(data) {
+    state.scan = data;
+    state.allPkgs = [];
+    state.byId = {};
+    for (const tier of TIER_ORDER) {
+      const items = data.packages?.[tier] || [];
+      for (const item of items) {
+        const copy = { ...item, removal: item.removal || tier, i18n: item.i18n || {} };
+        state.allPkgs.push(copy);
+        state.byId[copy.id] = copy;
+      }
+    }
+    state.decisions = {};
+    state.askSet = new Set();
+    state.aiReview = {};
+    state.askResults = {};
+    state.notes = {};
+    loadLocal();
+    if (data.saved_decisions) applySavedDecisionsObj(data.saved_decisions);
+    state.askSet = new Set(Array.from(state.askSet).filter((id) => state.byId[id]));
+    if (data.ai_review && typeof data.ai_review === 'object') state.aiReview = normalizeReviewObj(data.ai_review);
+    if (data.ask_results && typeof data.ask_results === 'object') state.askResults = normalizeAskResultsObj(data.ask_results);
+    for (const id of Object.keys(state.askResults)) state.askSet.delete(id);
+
+    renderLangSelect();
+    applyFilters();
+    if (state.filtered.length) state.selectedId = state.filtered[0].id;
+    renderAll();
+    const askKeys = Object.keys(state.askResults).sort();
+    if (askKeys.length > 0) {
+      const sig = JSON.stringify(askKeys.map((k) => [k, state.askResults[k]?.answer || '']));
+      try {
+        if (localStorage.getItem(`ask-seen-${storageKey()}`) !== sig) {
+          localStorage.setItem(`ask-seen-${storageKey()}`, sig);
+          openAskResultModal();
+        }
+      } catch (_) { openAskResultModal(); }
+    }
+  }
+
+  function normalizeReviewObj(raw) {
+    const src = raw.reviews && typeof raw.reviews === 'object' ? raw.reviews : raw;
+    const out = {};
+    for (const [id, val] of Object.entries(src)) {
+      if (id === 'device' || id === 'summary' || id === 'generated_at') continue;
+      if (typeof val === 'string') out[id] = { risk: 'caution', reason: val };
+      else if (val && typeof val === 'object') out[id] = val;
+    }
+    return out;
+  }
+
+  function normalizeAskResultsObj(raw) {
+    const src = raw.results && typeof raw.results === 'object' ? raw.results : raw;
+    const out = {};
+    for (const [id, val] of Object.entries(src)) {
+      if (id === 'device' || id === 'lang' || id === 'generated_at') continue;
+      if (typeof val === 'string') out[id] = { answer: val, verdict: 'caution' };
+      else if (val && typeof val === 'object' && val.answer) out[id] = val;
+    }
+    return out;
+  }
+
+  function mergeDescriptions(descMap, langCode = null) {
+    let count = 0;
+    for (const [id, val] of Object.entries(descMap)) {
+      if (id === '_lang') continue;
+      const pkg = state.byId[id];
+      if (!pkg) continue;
+      if (langCode && langCode !== 'en') {
+        pkg.i18n = pkg.i18n || {};
+        if (typeof val === 'string' && val.trim()) {
+          pkg.i18n[langCode] = { label: pkg.i18n[langCode]?.label || pkg.label, description: val.trim(), warning: pkg.i18n[langCode]?.warning || '' };
+          count++;
+        } else if (val && typeof val === 'object' && val.description?.trim()) {
+          pkg.i18n[langCode] = {
+            label: (val.label || pkg.label).trim(),
+            description: val.description.trim(),
+            warning: (val.warning || '').trim()
+          };
+          count++;
+        }
+      } else {
+        if (typeof val === 'string' && val.trim()) {
+          pkg.description = val.trim();
+          pkg.desc_source = 'custom';
+          count++;
+        } else if (val && typeof val === 'object') {
+          if (val.description?.trim()) { pkg.description = val.description.trim(); pkg.desc_source = 'custom'; }
+          if (val.label?.trim()) pkg.label = val.label.trim();
+          if (val.warning?.trim() && !pkg.warning) pkg.warning = val.warning.trim();
+          count++;
+        }
+      }
+    }
+    if (langCode && langCode !== 'en') {
+      state.lang = langCode;
+      try { localStorage.setItem('android-debloat-lang', langCode); } catch (_) {}
+    }
+    renderLangSelect();
+    renderAll();
+    toast(t('toastMerged', { n: count, lang: langCode || 'en' }));
+  }
+
+  function applyFilters() {
+    const q = state.query.trim().toLowerCase();
+    state.filtered = state.allPkgs.filter((p) => {
+      if (state.tier !== 'all' && p.removal !== state.tier) return false;
+      const dec = state.decisions[p.id];
+      if (state.decFilter === 'unreviewed' && (dec || state.askSet.has(p.id))) return false;
+      if (state.decFilter === 'delete' && dec !== 'delete') return false;
+      if (state.decFilter === 'keep' && dec !== 'keep') return false;
+      if (state.decFilter === 'ask' && !state.askSet.has(p.id)) return false;
+      if (q) {
+        const lp = locPkg(p);
+        const hay = `${p.label} ${lp.label} ${p.id} ${p.description} ${lp.description} ${p.category}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (state.selectedId && !state.filtered.some((p) => p.id === state.selectedId)) {
+      state.selectedId = state.filtered.length ? state.filtered[0].id : null;
+    }
+  }
+
+  function renderStats() {
+    const delCount = Object.entries(state.decisions).filter(([k, v]) => v === 'delete' && state.byId[k]).length;
+    const keepCount = Object.entries(state.decisions).filter(([k, v]) => v === 'keep' && state.byId[k]).length;
+    const askCount = Array.from(state.askSet).filter((id) => state.byId[id]).length;
+    $('statProgress').textContent = t('reviewed', { done: delCount + keepCount, total: state.allPkgs.length });
+    $('statDelete').textContent = t('deleteStat', { n: delCount });
+    $('statKeep').textContent = t('keepStat', { n: keepCount });
+    $('statAsk').textContent = t('askStat', { n: askCount });
+  }
+
+  function renderFilters() {
+    const tierNames = (UI_STRINGS[state.lang] || UI_STRINGS.en).tiers;
+    const tierEl = $('tierFilters');
+    tierEl.innerHTML = '';
+    for (const key of ['delete', 'replace', 'caution', 'unlisted', 'unsafe', 'all']) {
+      const count = key === 'all' ? state.allPkgs.length : state.allPkgs.filter((p) => p.removal === key).length;
+      const btn = document.createElement('button');
+      btn.className = 'chip' + (state.tier === key ? ' active' : '');
+      btn.textContent = `${tierNames[key]} (${count})`;
+      btn.onclick = () => { state.tier = key; applyFilters(); renderAll(); };
+      tierEl.appendChild(btn);
+    }
+
+    const stNames = (UI_STRINGS[state.lang] || UI_STRINGS.en).states;
+    const stEl = $('stateFilters');
+    stEl.innerHTML = '';
+    for (const key of STATE_KEYS) {
+      const btn = document.createElement('button');
+      btn.className = 'chip' + (state.decFilter === key ? ' active' : '');
+      btn.textContent = stNames[key];
+      btn.onclick = () => { state.decFilter = key; applyFilters(); renderAll(); };
+      stEl.appendChild(btn);
+    }
+  }
+
+  function renderList() {
+    const list = $('pkgList');
+    list.innerHTML = '';
+    if (!state.filtered.length) {
+      list.innerHTML = `<div class="empty">${t('noMatches')}</div>`;
+      return;
+    }
+    for (const raw of state.filtered) {
+      const p = locPkg(raw);
+      const row = document.createElement('div');
+      row.className = 'pkg-item' + (p.id === state.selectedId ? ' selected' : '');
+      row.onclick = () => { state.selectedId = p.id; renderList(); renderCard(); };
+      const main = document.createElement('div');
+      main.className = 'pkg-item-main';
+      main.innerHTML = `<div class="pkg-item-label"></div><div class="pkg-item-id"></div>`;
+      main.querySelector('.pkg-item-label').textContent = p.label;
+      main.querySelector('.pkg-item-id').textContent = p.id;
+      row.appendChild(main);
+
+      const dec = state.decisions[p.id];
+      const rev = state.aiReview[p.id];
+      const badgesWrap = document.createElement('div');
+      badgesWrap.style.display = 'flex';
+      badgesWrap.style.gap = '4px';
+      badgesWrap.style.flexShrink = '0';
+      if (rev && (rev.risk === 'danger' || rev.risk === 'caution' || rev.risk === 'safe')) {
+        const rb = document.createElement('span');
+        rb.className = 'state-dot ' + (rev.risk === 'danger' ? 'state-risk' : (rev.risk === 'caution' ? 'state-caution' : 'state-safe'));
+        rb.textContent = rev.risk === 'danger' ? 'RISK' : (rev.risk === 'caution' ? 'WARN' : 'SAFE');
+        badgesWrap.appendChild(rb);
+      }
+      const dot = document.createElement('span');
+      if (p.locked) { dot.className = 'state-dot state-locked'; dot.textContent = 'LOCK'; }
+      else if (dec === 'delete') { dot.className = 'state-dot state-delete'; dot.textContent = 'DEL'; }
+      else if (dec === 'keep') { dot.className = 'state-dot state-keep'; dot.textContent = 'KEEP'; }
+      else if (state.askSet.has(p.id)) { dot.className = 'state-dot state-ask'; dot.textContent = 'ASK'; }
+      if (dot.textContent) badgesWrap.appendChild(dot);
+      if (badgesWrap.childNodes.length) row.appendChild(badgesWrap);
+      list.appendChild(row);
+    }
+  }
+
+  function renderCard() {
+    const raw = state.selectedId ? state.byId[state.selectedId] : null;
+    if (!raw) {
+      $('cardWrap').style.display = 'none';
+      $('emptyState').style.display = 'block';
+      return;
+    }
+    const pkg = locPkg(raw);
+    $('emptyState').style.display = 'none';
+    $('cardWrap').style.display = 'block';
+
+    $('cLabel').textContent = pkg.label;
+    $('cId').textContent = pkg.id;
+    $('cDesc').textContent = pkg.description;
+    if (pkg._enFallback) {
+      $('cDescSrc').textContent = t('srcEnFallback');
+    } else if (pkg._translated) {
+      $('cDescSrc').textContent = `${state.lang} · ${pkg.desc_source === 'curated' ? t('srcCurated') : t('srcCustom')}`;
+    } else {
+      $('cDescSrc').textContent = pkg.desc_source === 'curated' ? t('srcCurated') : (pkg.desc_source === 'custom' ? t('srcCustom') : t('srcHeuristic'));
+    }
+
+    const badges = $('cBadges');
+    badges.innerHTML = '';
+    const addBadge = (text, cls) => {
+      const s = document.createElement('span');
+      s.className = 'badge ' + cls;
+      s.textContent = text;
+      badges.appendChild(s);
+    };
+    addBadge(pkg.removal, 'b-' + pkg.removal);
+    addBadge(pkg.category || 'oem', 'b-meta');
+    addBadge(pkg.is_system ? t('badgeSystem') : t('badgePreload'), 'b-meta');
+    if (pkg.is_disabled) addBadge(t('badgeDisabled'), 'b-meta');
+    if (pkg.androiddebloater_safety) addBadge(`AD: ${pkg.androiddebloater_safety}`, 'b-meta');
+
+    const callouts = $('cCallouts');
+    callouts.innerHTML = '';
+    if (pkg.locked) {
+      const d = document.createElement('div');
+      d.className = 'callout lock';
+      d.textContent = `${t('lockedPrefix')}${locLockReason(pkg)}`;
+      callouts.appendChild(d);
+    }
+    const rev = state.aiReview[pkg.id];
+    if (rev && (rev.risk === 'danger' || rev.risk === 'caution' || rev.risk === 'safe')) {
+      const d = document.createElement('div');
+      d.className = 'callout ' + (rev.risk === 'danger' ? 'lock' : (rev.risk === 'caution' ? 'warn' : 'info'));
+      const prefix = rev.risk === 'danger' ? t('reviewCalloutDanger') : (rev.risk === 'caution' ? t('reviewCalloutCaution') : t('reviewCalloutSafe'));
+      const reason = (state.lang !== 'en' && rev.i18n?.[state.lang]) ? rev.i18n[state.lang] : (rev.reason || '');
+      d.textContent = `${prefix}${reason}`;
+      if (rev.risk === 'safe') {
+        d.style.background = 'var(--green-soft)';
+        d.style.borderColor = 'rgba(46,160,67,.45)';
+        d.style.color = '#7ee787';
+      }
+      if (rev.risk !== 'safe' && state.decisions[pkg.id] === 'delete') {
+        const btn = document.createElement('button');
+        btn.className = 'btn-keep';
+        btn.style.marginLeft = '10px';
+        btn.textContent = t('switchKeep');
+        btn.onclick = () => { state.decisions[pkg.id] = 'keep'; saveLocal(); renderAll(); };
+        d.appendChild(btn);
+      } else if ((rev.risk === 'safe' || rev.recommend === 'delete') && state.decisions[pkg.id] === 'keep' && !pkg.locked) {
+        const btn = document.createElement('button');
+        btn.className = 'btn-delete';
+        btn.style.marginLeft = '10px';
+        btn.textContent = t('switchDelete');
+        btn.onclick = () => { state.decisions[pkg.id] = 'delete'; saveLocal(); renderAll(); };
+        d.appendChild(btn);
+      }
+      callouts.appendChild(d);
+    }
+    if (pkg.warning) {
+      const d = document.createElement('div');
+      d.className = 'callout warn';
+      d.textContent = `${t('warningPrefix')}${pkg.warning}`;
+      callouts.appendChild(d);
+    }
+    if ((pkg.dependencies?.length || 0) > 0 || (pkg.required_by?.length || 0) > 0) {
+      const d = document.createElement('div');
+      d.className = 'callout info';
+      const parts = [];
+      if (pkg.dependencies?.length) parts.push(`${t('dependsOn')}${pkg.dependencies.join(', ')}`);
+      if (pkg.required_by?.length) parts.push(`${t('requiredBy')}${pkg.required_by.join(', ')}`);
+      d.textContent = parts.join('\n');
+      callouts.appendChild(d);
+    }
+
+    $('cNote').value = state.notes[pkg.id] || '';
+    const dec = state.decisions[pkg.id];
+    $('btnKeep').className = 'btn-keep' + (dec === 'keep' ? ' active' : '');
+    $('btnDelete').className = 'btn-delete' + (dec === 'delete' ? ' active' : '');
+    $('btnDelete').disabled = !!pkg.locked;
+    $('btnAsk').className = 'btn-ask' + (state.askSet.has(pkg.id) ? ' active' : '');
+
+    const idx = state.filtered.findIndex((p) => p.id === pkg.id);
+    $('btnPrev').disabled = idx <= 0;
+    $('btnNext').disabled = idx === -1 || idx >= state.filtered.length - 1;
+  }
+
+  function renderAll() {
+    renderStaticChrome();
+    renderStats();
+    renderFilters();
+    renderList();
+    renderCard();
+  }
+
+  function move(delta) {
+    const idx = state.filtered.findIndex((p) => p.id === state.selectedId);
+    if (idx === -1) return;
+    const next = state.filtered[idx + delta];
+    if (!next) return;
+    state.selectedId = next.id;
+    renderList();
+    renderCard();
+    const selEl = $('pkgList').querySelector('.pkg-item.selected');
+    if (selEl) selEl.scrollIntoView({ block: 'nearest' });
+  }
+
+  function setDecision(val) {
+    const pkg = state.selectedId ? state.byId[state.selectedId] : null;
+    if (!pkg) return;
+    if (val === 'delete' && pkg.locked) { toast(t('toastLocked'), true); return; }
+    state.decisions[pkg.id] = val;
+    saveLocal();
+    renderStats();
+    renderList();
+    const idx = state.filtered.findIndex((p) => p.id === pkg.id);
+    if (idx !== -1 && idx < state.filtered.length - 1) move(1);
+    else renderCard();
+  }
+
+  function buildPrompt(raw) {
+    const pkg = locPkg(raw);
+    const d = state.scan?.device || {};
+    const phone = d.marketname || d.model || 'Android';
+    const os = d.hyperos ? ` HyperOS ${d.hyperos}` : (d.android_version ? ` Android ${d.android_version}` : '');
+    const note = state.notes[pkg.id] ? ` (${state.notes[pkg.id]})` : '';
+    return t('promptSingle', { id: pkg.id, label: pkg.label, phone, os, note });
+  }
+
+  function buildDecisionsPayload() {
+    const del = Object.entries(state.decisions).filter(([k, v]) => v === 'delete' && state.byId[k] && !state.byId[k].locked).map(([k]) => k).sort();
+    const keep = Object.entries(state.decisions).filter(([k, v]) => v === 'keep' && state.byId[k]).map(([k]) => k).sort();
+    const ask = Array.from(state.askSet).filter((id) => state.byId[id]).sort().map((id) => ({
+      id,
+      label: locPkg(state.byId[id])?.label || id,
+      note: state.notes[id] || ''
+    }));
+    return {
+      lang: state.lang,
+      device: state.scan?.device?.marketname || state.scan?.device?.model || '',
+      serial: state.scan?.device?.serial || '',
+      mode: state.mode,
+      delete: del,
+      keep,
+      ask
+    };
+  }
+
+  async function saveQuestionsToServer() {
+    if (!state.serverLive) return;
+    const payload = buildDecisionsPayload();
+    await fetch('/api/questions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lang: state.lang, device: payload.device, serial: payload.serial, ask: payload.ask })
+    });
+  }
+
+  async function toggleAsk() {
+    const pkg = state.selectedId ? state.byId[state.selectedId] : null;
+    if (!pkg) return;
+    if (state.askSet.has(pkg.id)) {
+      state.askSet.delete(pkg.id);
+      toast(t('toastUnflagged'));
+    } else {
+      state.askSet.add(pkg.id);
+      try { await navigator.clipboard.writeText(buildPrompt(pkg)); } catch (_) {}
+      toast(state.serverLive ? t('toastFlaggedLive') : t('toastFlagged'));
+    }
+    saveLocal();
+    await saveQuestionsToServer();
+    renderStats();
+    renderList();
+    renderCard();
+  }
+
+  function downloadJson(filename, obj) {
+    const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  function openAskModal() {
+    const payload = buildDecisionsPayload();
+    $('modalTitle').textContent = t('askModalTitle', { n: payload.ask.length });
+    const body = $('modalBody');
+    body.innerHTML = '';
+    if (!payload.ask.length) {
+      body.innerHTML = `<div class="empty">${t('askEmpty')}</div>`;
+    } else {
+      const promptLines = payload.ask.map((a) => `- ${a.id} (${a.label})${a.note ? ': ' + a.note : ''}`);
+      const fullPrompt = `${t('promptCombinedHead', { device: payload.device || 'Android' })}\n${promptLines.join('\n')}`;
+      const pre = document.createElement('pre');
+      pre.className = 'cmd';
+      pre.textContent = fullPrompt;
+      body.appendChild(pre);
+
+      const ul = document.createElement('ul');
+      ul.className = 'review-list';
+      for (const a of payload.ask) {
+        const li = document.createElement('li');
+        li.className = 'review-row';
+        li.innerHTML = `<div><strong></strong><br><code></code></div>`;
+        li.querySelector('strong').textContent = a.label;
+        li.querySelector('code').textContent = a.id;
+        const rm = document.createElement('button');
+        rm.textContent = t('remove');
+        rm.onclick = async () => { state.askSet.delete(a.id); saveLocal(); await saveQuestionsToServer(); renderAll(); openAskModal(); };
+        li.appendChild(rm);
+        ul.appendChild(li);
+      }
+      body.appendChild(ul);
+    }
+
+    const foot = $('modalFoot');
+    foot.innerHTML = '';
+    const left = document.createElement('div');
+    const right = document.createElement('div');
+    right.style.display = 'flex'; right.style.gap = '8px';
+    if (payload.ask.length) {
+      const bCopy = document.createElement('button');
+      bCopy.className = 'btn-primary';
+      bCopy.textContent = t('copyCombined');
+      bCopy.onclick = async () => {
+        const promptLines = payload.ask.map((a) => `- ${a.id} (${a.label})${a.note ? ': ' + a.note : ''}`);
+        await navigator.clipboard.writeText(`${t('promptCombinedHead', { device: payload.device || 'Android' })}\n${promptLines.join('\n')}`);
+        state.askSet.clear();
+        saveLocal();
+        await saveQuestionsToServer();
+        renderAll();
+        $('reviewModal').classList.remove('show');
+        toast(t('toastCopiedPrompt'));
+      };
+      const bDl = document.createElement('button');
+      bDl.textContent = t('saveQuestions');
+      bDl.onclick = async () => {
+        if (state.serverLive) { await saveQuestionsToServer(); toast('questions.json'); }
+        else downloadJson('questions.json', { lang: state.lang, device: payload.device, serial: payload.serial, ask: payload.ask });
+        state.askSet.clear();
+        saveLocal();
+        renderAll();
+        $('reviewModal').classList.remove('show');
+      };
+      right.append(bDl, bCopy);
+    }
+    foot.append(left, right);
+    $('reviewModal').classList.add('show');
+  }
+
+  function openAskResultModal() {
+    const entries = Object.entries(state.askResults || {});
+    $('modalTitle').textContent = t('askResultTitle');
+    const body = $('modalBody');
+    body.innerHTML = '';
+    if (!entries.length) {
+      body.innerHTML = `<div class="empty">${t('askResultEmpty')}</div>`;
+    } else {
+      for (const [id, res] of entries) {
+        const pkg = state.byId[id] ? locPkg(state.byId[id]) : { id, label: res.label || id, locked: false };
+        const card = document.createElement('div');
+        card.className = 'ask-result-card';
+        const head = document.createElement('div');
+        head.className = 'ask-result-head';
+        const titleWrap = document.createElement('div');
+        titleWrap.innerHTML = `<strong></strong> <code style="color:var(--accent);font-family:var(--mono);font-size:12px;"></code>`;
+        titleWrap.querySelector('strong').textContent = (state.lang !== 'en' && state.byId[id]) ? pkg.label : (res.label || pkg.label);
+        titleWrap.querySelector('code').textContent = id;
+        head.appendChild(titleWrap);
+
+        const verdict = (res.verdict || 'caution').toLowerCase();
+        const vBadge = document.createElement('span');
+        vBadge.className = 'badge ' + (verdict === 'delete' ? 'b-delete' : (verdict === 'keep' ? 'b-replace' : 'b-caution'));
+        vBadge.textContent = verdict === 'delete' ? t('verdictDelete') : (verdict === 'keep' ? t('verdictKeep') : t('verdictCaution'));
+        head.appendChild(vBadge);
+        card.appendChild(head);
+
+        const txt = document.createElement('div');
+        txt.className = 'ask-result-body';
+        txt.textContent = (state.lang !== 'en' && res.i18n?.[state.lang]) ? res.i18n[state.lang] : (res.answer || '');
+        card.appendChild(txt);
+
+        const actions = document.createElement('div');
+        actions.className = 'ask-result-actions';
+        const bKeep = document.createElement('button');
+        const bDel = document.createElement('button');
+        bDel.disabled = !!pkg.locked;
+
+        const syncCardState = () => {
+          const cur = state.decisions[id];
+          card.className = 'ask-result-card' + (cur === 'keep' ? ' chosen-keep' : (cur === 'delete' ? ' chosen-delete' : ''));
+          bKeep.className = 'btn-keep' + (cur === 'keep' ? ' active' : '');
+          bKeep.textContent = (cur === 'keep' ? '✓ ' : '') + t('keep');
+          bDel.className = 'btn-delete' + (cur === 'delete' ? ' active' : '');
+          bDel.textContent = (cur === 'delete' ? '✓ ' : '') + t('del');
+        };
+        syncCardState();
+
+        bKeep.onclick = () => {
+          state.decisions[id] = 'keep';
+          state.askSet.delete(id);
+          saveLocal();
+          saveQuestionsToServer();
+          syncCardState();
+          renderStats();
+          renderList();
+          renderCard();
+          toast(`${t('keep')}: ${pkg.label}`);
+        };
+        bDel.onclick = () => {
+          if (pkg.locked) { toast(t('toastLocked'), true); return; }
+          state.decisions[id] = 'delete';
+          state.askSet.delete(id);
+          saveLocal();
+          saveQuestionsToServer();
+          syncCardState();
+          renderStats();
+          renderList();
+          renderCard();
+          toast(`${t('del')}: ${pkg.label}`);
+        };
+        actions.append(bKeep, bDel);
+        card.appendChild(actions);
+        body.appendChild(card);
+      }
+    }
+    const foot = $('modalFoot');
+    foot.innerHTML = '';
+    const bClose = document.createElement('button');
+    bClose.className = 'btn-primary';
+    bClose.textContent = t('close');
+    bClose.onclick = () => $('reviewModal').classList.remove('show');
+    foot.append(document.createElement('div'), bClose);
+    $('reviewModal').classList.add('show');
+  }
+
+  function openReviewModal() {
+    const payload = buildDecisionsPayload();
+    $('modalTitle').textContent = t('reviewModalTitle', { n: payload.delete.length });
+    const body = $('modalBody');
+    body.innerHTML = '';
+
+    const summary = document.createElement('div');
+    summary.textContent = `${payload.mode === 'disable' ? t('modeDisable') : t('modeUninstall')} · ${t('deleteStat', { n: payload.delete.length })} · ${t('keepStat', { n: payload.keep.length })} · ${t('askStat', { n: payload.ask.length })}`;
+    body.appendChild(summary);
+
+    if (payload.delete.length) {
+      const ul = document.createElement('ul');
+      ul.className = 'review-list';
+      for (const id of payload.delete) {
+        const p = locPkg(state.byId[id]) || { id, label: id };
+        const rev = state.aiReview[id];
+        const li = document.createElement('li');
+        li.className = 'review-row' + (rev?.risk === 'danger' ? ' flagged' : (rev?.risk === 'caution' ? ' caution' : (rev?.risk === 'safe' ? ' safe' : '')));
+        const infoDiv = document.createElement('div');
+        infoDiv.innerHTML = `<strong></strong><br><code></code>`;
+        infoDiv.querySelector('strong').textContent = p.label;
+        infoDiv.querySelector('code').textContent = id;
+        if (rev && (rev.risk === 'danger' || rev.risk === 'caution' || rev.risk === 'safe')) {
+          const note = document.createElement('div');
+          note.className = 'review-note' + (rev.risk === 'danger' ? ' danger' : (rev.risk === 'safe' ? ' safe' : ''));
+          const prefix = rev.risk === 'danger' ? t('reviewCalloutDanger') : (rev.risk === 'caution' ? t('reviewCalloutCaution') : t('reviewCalloutSafe'));
+          const reason = (state.lang !== 'en' && rev.i18n?.[state.lang]) ? rev.i18n[state.lang] : (rev.reason || '');
+          note.textContent = `${prefix}${reason}`;
+          infoDiv.appendChild(note);
+        }
+        li.appendChild(infoDiv);
+        const sw = document.createElement('button');
+        sw.className = 'btn-keep';
+        sw.textContent = t('switchKeep');
+        sw.onclick = () => { state.decisions[id] = 'keep'; saveLocal(); renderAll(); openReviewModal(); };
+        li.appendChild(sw);
+        ul.appendChild(li);
+      }
+      body.appendChild(ul);
+    } else {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = t('noDeletes');
+      body.appendChild(empty);
+    }
+
+    const keptSafe = payload.keep.filter((id) => {
+      const rev = state.aiReview[id];
+      const p = state.byId[id];
+      return p && !p.locked && rev && (rev.recommend === 'delete' || rev.risk === 'safe');
+    });
+    if (keptSafe.length) {
+      const h = document.createElement('div');
+      h.style.fontWeight = '700';
+      h.style.color = '#7ee787';
+      h.style.marginTop = '8px';
+      h.textContent = t('keptSafeHeading', { n: keptSafe.length });
+      body.appendChild(h);
+      const kul = document.createElement('ul');
+      kul.className = 'review-list';
+      for (const id of keptSafe) {
+        const p = locPkg(state.byId[id]) || { id, label: id };
+        const rev = state.aiReview[id];
+        const li = document.createElement('li');
+        li.className = 'review-row safe';
+        const infoDiv = document.createElement('div');
+        infoDiv.innerHTML = `<strong></strong><br><code></code>`;
+        infoDiv.querySelector('strong').textContent = p.label;
+        infoDiv.querySelector('code').textContent = id;
+        const note = document.createElement('div');
+        note.className = 'review-note safe';
+        const reason = (state.lang !== 'en' && rev.i18n?.[state.lang]) ? rev.i18n[state.lang] : (rev.reason || '');
+        note.textContent = `${t('reviewCalloutSafe')}${reason}`;
+        infoDiv.appendChild(note);
+        li.appendChild(infoDiv);
+        const sw = document.createElement('button');
+        sw.className = 'btn-delete';
+        sw.textContent = t('switchDelete');
+        sw.onclick = () => { state.decisions[id] = 'delete'; saveLocal(); renderAll(); openReviewModal(); };
+        li.appendChild(sw);
+        kul.appendChild(li);
+      }
+      body.appendChild(kul);
+    }
+
+    const cli = document.createElement('pre');
+    cli.className = 'cmd';
+    cli.textContent = `python3 debloat_helper.py apply --from-json decisions.json`;
+    body.appendChild(cli);
+
+    const execOut = document.createElement('div');
+    execOut.id = 'execResult';
+    body.appendChild(execOut);
+
+    const foot = $('modalFoot');
+    foot.innerHTML = '';
+    const left = document.createElement('div');
+    const bSave = document.createElement('button');
+    bSave.className = 'btn-primary';
+    bSave.textContent = state.serverLive ? t('saveDecisionsServer') : t('downloadDecisions');
+    bSave.onclick = async () => {
+      const promptMsg = `Review decisions.json (${payload.delete.length} delete, ${payload.keep.length} keep, ${payload.ask.length} ask AI, mode: ${payload.mode})`;
+      if (state.serverLive) {
+        const r = await fetch('/api/decisions', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const j = await r.json();
+        if (payload.ask.length) await saveQuestionsToServer();
+        try { await navigator.clipboard.writeText(promptMsg); } catch (_) {}
+        toast(r.ok ? t('toastSentResult') : (j.error || 'Save failed'), !r.ok);
+        if (r.ok) {
+          const info = document.createElement('pre');
+          info.className = 'cmd';
+          info.textContent = `${j.saved}\n${promptMsg}`;
+          execOut.innerHTML = '';
+          execOut.appendChild(info);
+        }
+      } else {
+        downloadJson('decisions.json', payload);
+        try { await navigator.clipboard.writeText(promptMsg); } catch (_) {}
+        toast(t('toastSentResult'));
+      }
+    };
+    left.appendChild(bSave);
+
+    const right = document.createElement('div');
+    right.style.display = 'flex'; right.style.gap = '8px';
+    const bExec = document.createElement('button');
+    bExec.className = 'btn-danger';
+    bExec.textContent = t('execBtn', { n: payload.delete.length });
+    bExec.disabled = !state.serverLive || !payload.delete.length;
+    bExec.onclick = async () => {
+      if (!confirm(t('confirmExec', { mode: payload.mode, n: payload.delete.length, device: payload.device }))) return;
+      runLiveExecuteModal(payload);
+    };
+    right.appendChild(bExec);
+    foot.append(left, right);
+    $('reviewModal').classList.add('show');
+  }
+
+  async function runLiveExecuteModal(payload) {
+    $('modalTitle').textContent = state.lang.startsWith('zh') ? '正在執行備份與移除...' : 'Backup & Debloat Progress';
+    const body = $('modalBody');
+    body.innerHTML = '';
+
+    const head = document.createElement('div');
+    head.className = 'live-head';
+    const spin = document.createElement('div');
+    spin.className = 'spinner';
+    const txtWrap = document.createElement('div');
+    txtWrap.style.minWidth = '0';
+    const statusTxt = document.createElement('div');
+    statusTxt.className = 'live-status-text';
+    statusTxt.textContent = state.lang.startsWith('zh') ? '準備備份手機套件清單...' : 'Starting device backup...';
+    const subTxt = document.createElement('div');
+    subTxt.className = 'live-sub';
+    subTxt.textContent = `0 / ${payload.delete.length}`;
+    txtWrap.append(statusTxt, subTxt);
+    head.append(spin, txtWrap);
+    body.appendChild(head);
+
+    const track = document.createElement('div');
+    track.className = 'progress-track';
+    const fill = document.createElement('div');
+    fill.className = 'progress-fill running';
+    fill.style.width = '5%';
+    track.appendChild(fill);
+    body.appendChild(track);
+
+    const logBox = document.createElement('div');
+    logBox.className = 'live-log';
+    body.appendChild(logBox);
+
+    const summaryBox = document.createElement('div');
+    body.appendChild(summaryBox);
+
+    const foot = $('modalFoot');
+    foot.innerHTML = '';
+    const bClose = document.createElement('button');
+    bClose.className = 'btn-primary';
+    bClose.textContent = t('close');
+    bClose.disabled = true;
+    bClose.onclick = () => $('reviewModal').classList.remove('show');
+    foot.append(document.createElement('div'), bClose);
+    $('btnCloseModal').disabled = true;
+
+    const rowMap = {};
+    const upsertRow = (pkg, status, detail) => {
+      let row = rowMap[pkg];
+      if (!row) {
+        row = document.createElement('div');
+        rowMap[pkg] = row;
+        logBox.appendChild(row);
+      }
+      row.className = `live-row ${status}`;
+      const icon = status === 'running' ? '◌' : (status === 'ok' ? '✓' : '✕');
+      row.innerHTML = `<span>${icon} ${pkg}</span><span></span>`;
+      row.lastChild.textContent = status === 'running' ? '...' : (detail || status.toUpperCase());
+      row.scrollIntoView({ block: 'nearest' });
+    };
+
+    try {
+      const resp = await fetch('/api/execute-stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (!resp.ok || !resp.body) throw new Error(`HTTP ${resp.status}`);
+      const reader = resp.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf('\n')) !== -1) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line) continue;
+          const ev = JSON.parse(line);
+          if (ev.stage === 'backup_start') {
+            statusTxt.textContent = state.lang.startsWith('zh') ? '步驟 1/2：正在備份已安裝套件...' : 'Step 1/2: Backing up installed packages...';
+          } else if (ev.stage === 'backup_done') {
+            fill.style.width = '12%';
+            statusTxt.textContent = state.lang.startsWith('zh') ? '步驟 2/2：正在移除套件...' : 'Step 2/2: Removing packages...';
+            subTxt.textContent = `${ev.backup_dir} (${ev.installed_count} pkgs backed up)`;
+          } else if (ev.stage === 'progress') {
+            const pct = 12 + Math.round((ev.index / Math.max(ev.total, 1)) * 88);
+            if (ev.status === 'running') {
+              subTxt.textContent = `[${ev.index}/${ev.total}] ${ev.package}`;
+              upsertRow(ev.package, 'running', '');
+            } else {
+              fill.style.width = `${pct}%`;
+              subTxt.textContent = `[${ev.index}/${ev.total}] ${ev.package} → ${ev.status.toUpperCase()}`;
+              upsertRow(ev.package, ev.status, ev.detail);
+            }
+          } else if (ev.stage === 'done') {
+            spin.className = 'spinner done';
+            fill.className = 'progress-fill done';
+            fill.style.width = '100%';
+            statusTxt.textContent = state.lang.startsWith('zh')
+              ? `完成！成功 ${ev.ok} 項 · 失敗 ${ev.failed} 項 · 略過保護 ${(ev.skipped_protected || []).length} 項`
+              : `Done! ${ev.ok} OK · ${ev.failed} failed · ${(ev.skipped_protected || []).length} skipped`;
+            subTxt.textContent = ev.backup_dir;
+            const pre = document.createElement('pre');
+            pre.className = 'cmd';
+            pre.textContent = `Backup: ${ev.backup_dir}\nRestore: bash ${ev.restore_script}`;
+            summaryBox.appendChild(pre);
+
+            const bReboot = document.createElement('button');
+            bReboot.className = 'btn-primary';
+            bReboot.textContent = state.lang.startsWith('zh') ? '立即重開機 (adb reboot)' : 'Reboot Phone Now';
+            bReboot.onclick = async () => {
+              const msg = state.lang.startsWith('zh') ? '確定要立即重新啟動手機嗎？' : 'Reboot the connected phone now?';
+              if (!confirm(msg)) return;
+              bReboot.disabled = true;
+              bReboot.textContent = state.lang.startsWith('zh') ? '正在重開機...' : 'Rebooting...';
+              try {
+                const rr = await fetch('/api/reboot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+                const rj = await rr.json();
+                if (!rr.ok || !rj.ok) throw new Error(rj.error || rj.detail || 'Reboot failed');
+                toast(state.lang.startsWith('zh') ? '已送出重開機指令' : 'Reboot command sent');
+                bReboot.textContent = state.lang.startsWith('zh') ? '已重開機' : 'Rebooting sent ✓';
+              } catch (err) {
+                toast(err.message, true);
+                bReboot.disabled = false;
+                bReboot.textContent = state.lang.startsWith('zh') ? '立即重開機 (adb reboot)' : 'Reboot Phone Now';
+              }
+            };
+            foot.insertBefore(bReboot, bClose);
+            toast(`OK: ${ev.ok}, Failed: ${ev.failed}`);
+          } else if (ev.stage === 'error') {
+            throw new Error(ev.error || 'Execution error');
+          }
+        }
+      }
+    } catch (err) {
+      spin.className = 'spinner err';
+      fill.className = 'progress-fill err';
+      statusTxt.textContent = state.lang.startsWith('zh') ? `發生錯誤：${err.message}` : `Error: ${err.message}`;
+      toast(err.message, true);
+    } finally {
+      bClose.disabled = false;
+      $('btnCloseModal').disabled = false;
+    }
+  }
+
+  async function handleFiles(fileList) {
+    for (const file of fileList) {
+      try {
+        const data = JSON.parse(await file.text());
+        if (data.packages && typeof data.packages === 'object') {
+          ingestScan(data);
+          toast(`Loaded: ${file.name}`);
+        } else if (file.name === 'review.json' || (data.reviews && typeof data.reviews === 'object')) {
+          state.aiReview = normalizeReviewObj(data);
+          renderAll();
+          const flagged = Object.values(state.aiReview).filter((r) => r.risk === 'danger' || r.risk === 'caution').length;
+          toast(t('toastLoadedReview', { n: flagged }));
+        } else if (file.name === 'ask_results.json' || (data.results && typeof data.results === 'object')) {
+          state.askResults = normalizeAskResultsObj(data);
+          for (const id of Object.keys(state.askResults)) state.askSet.delete(id);
+          saveLocal();
+          renderAll();
+          toast(t('toastLoadedAskResults', { n: Object.keys(state.askResults).length }));
+          openAskResultModal();
+        } else if (Array.isArray(data.delete) || Array.isArray(data.keep) || Array.isArray(data)) {
+          const norm = Array.isArray(data) ? { delete: data } : data;
+          applySavedDecisionsObj(norm);
+          saveLocal();
+          renderAll();
+          toast(`Loaded: ${file.name}`);
+        } else if (data && typeof data === 'object') {
+          const m = file.name.match(/^descriptions\.([A-Za-z0-9_-]+)\.json$/);
+          const langCode = m ? m[1] : (typeof data._lang === 'string' ? data._lang : null);
+          mergeDescriptions(data, langCode);
+        }
+      } catch (err) {
+        toast(`Failed to load ${file.name}: ${err.message}`, true);
+      }
+    }
+  }
+
+  async function boot() {
+    renderLangSelect();
+    renderStaticChrome();
+    if (location.protocol.startsWith('http')) {
+      try {
+        const r = await fetch('/api/scan');
+        if (r.ok) {
+          state.serverLive = true;
+          ingestScan(await r.json());
+          return;
+        }
+      } catch (_) {}
+      try {
+        const r2 = await fetch('./scan.json');
+        if (r2.ok) {
+          ingestScan(await r2.json());
+          return;
+        }
+      } catch (_) {}
+    }
+    if (window.DEBLOAT_SCAN) {
+      ingestScan(window.DEBLOAT_SCAN);
+      return;
+    }
+    $('connLabel').textContent = t('noScan');
+  }
+
+  $('langSelect').onchange = (e) => {
+    state.lang = e.target.value;
+    try { localStorage.setItem('android-debloat-lang', state.lang); } catch (_) {}
+    applyFilters();
+    renderAll();
+  };
+  $('searchInput').oninput = (e) => { state.query = e.target.value; applyFilters(); renderList(); renderCard(); };
+  $('modeSelect').onchange = (e) => { state.mode = e.target.value; saveLocal(); };
+  $('btnPrev').onclick = () => move(-1);
+  $('btnNext').onclick = () => move(1);
+  $('btnKeep').onclick = () => setDecision('keep');
+  $('btnDelete').onclick = () => setDecision('delete');
+  $('btnAsk').onclick = toggleAsk;
+  $('btnCopyPrompt').onclick = async () => {
+    const pkg = state.selectedId ? state.byId[state.selectedId] : null;
+    if (!pkg) return;
+    await navigator.clipboard.writeText(buildPrompt(pkg));
+    toast(t('toastCopiedPrompt'));
+  };
+  $('cId').onclick = async () => {
+    await navigator.clipboard.writeText($('cId').textContent);
+    toast(t('toastCopiedId'));
+  };
+  $('cNote').oninput = (e) => {
+    if (!state.selectedId) return;
+    state.notes[state.selectedId] = e.target.value;
+    saveLocal();
+  };
+  $('btnRescan').onclick = async () => {
+    const btn = $('btnRescan');
+    btn.disabled = true;
+    btn.textContent = t('btnRescanning');
+    try {
+      const r = await fetch('/api/rescan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || 'Rescan failed');
+      ingestScan(j);
+      toast(t('toastRescanned', { n: j.installed_count ?? state.allPkgs.length }));
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = t('btnRescan');
+    }
+  };
+  $('btnLoadJson').onclick = () => $('fileInput').click();
+  $('fileInput').onchange = (e) => handleFiles(e.target.files);
+  $('btnAskQueue').onclick = openAskModal;
+  $('btnAskResult').onclick = openAskResultModal;
+  $('btnReview').onclick = openReviewModal;
+  $('btnCloseModal').onclick = () => $('reviewModal').classList.remove('show');
+  $('reviewModal').onclick = (e) => { if (e.target === $('reviewModal')) $('reviewModal').classList.remove('show'); };
+
+  window.addEventListener('dragover', (e) => { e.preventDefault(); $('dropOverlay').classList.add('show'); });
+  window.addEventListener('dragleave', (e) => { if (e.target === $('dropOverlay')) $('dropOverlay').classList.remove('show'); });
+  window.addEventListener('drop', (e) => {
+    e.preventDefault();
+    $('dropOverlay').classList.remove('show');
+    if (e.dataTransfer?.files?.length) handleFiles(e.dataTransfer.files);
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+    if ($('reviewModal').classList.contains('show')) {
+      if (e.key === 'Escape') $('reviewModal').classList.remove('show');
+      return;
+    }
+    const k = e.key.toLowerCase();
+    if (k === 'k') setDecision('keep');
+    else if (k === 'd') setDecision('delete');
+    else if (k === 'a') toggleAsk();
+    else if (e.key === 'ArrowRight') move(1);
+    else if (e.key === 'ArrowLeft') move(-1);
+  });
+
+  boot();
+})();
+</script>
+</body>
+</html>

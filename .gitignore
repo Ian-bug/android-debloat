@@ -1,0 +1,16 @@
+# Local device data & backups (never publish personal serials/package dumps)
+debloat-backups/
+runs/
+debloat-run/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+*.bak
+.env
