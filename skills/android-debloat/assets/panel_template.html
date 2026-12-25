@@ -215,6 +215,7 @@
         <input class="search" id="searchInput" type="search" placeholder="Search label, package ID, description...">
         <div class="filter-row" id="tierFilters"></div>
         <div class="filter-row" id="stateFilters"></div>
+        <button class="btn-ask" id="btnLazyMode" style="width:100%; padding:7px 10px; font-size:12px;">✨ Lazy Mode</button>
       </div>
       <div class="pkg-list" id="pkgList"></div>
     </aside>
@@ -368,7 +369,13 @@
       toastLoadedAskResults: 'Loaded Ask AI Result ({n})',
       btnRescan: '↻ Refresh',
       btnRescanning: 'Scanning...',
-      toastRescanned: 'Rescanned: {n} packages installed'
+      toastRescanned: 'Rescanned: {n} packages installed',
+      btnLazyMode: 'Lazy Mode — Review "{tier}" ({n})',
+      lazyModalTitle: 'Lazy Mode Prompt — {tier} ({n} packages)',
+      lazyEmpty: 'No unlocked packages in this category.',
+      lazyCopyPrompt: 'Copy Prompt',
+      lazyPrompt: 'Lazy mode ({lang}): review the "{tier}" category ({n} unlocked packages) on {device}{os}. Respond in {langName}. Categorize into worth_delete, optional, and keep, run debloat_helper.py lazy --apply-plan to write decisions.json and review.json (include i18n["{lang}"] if non-English), and tell me what is worth deleting and what is not.\n\nPackages:\n{list}',
+      toastCopiedLazy: 'Copied Lazy Mode prompt ({tier}, {n} pkgs)'
     },
     'zh-TW': {
       name: '繁體中文',
@@ -455,7 +462,13 @@
       toastLoadedAskResults: '已載入 AI 詢問結果（{n} 項）',
       btnRescan: '↻ 重新掃描',
       btnRescanning: '掃描中...',
-      toastRescanned: '重新掃描完成：目前共 {n} 個套件'
+      toastRescanned: '重新掃描完成：目前共 {n} 個套件',
+      btnLazyMode: '懶人模式 — 讓 AI 審閱「{tier}」（{n}）',
+      lazyModalTitle: '懶人模式提示詞 — {tier}（{n} 個套件）',
+      lazyEmpty: '此分類沒有可審閱的未鎖定套件。',
+      lazyCopyPrompt: '複製提示詞',
+      lazyPrompt: '懶人模式（{lang}）：請用{langName}回覆，幫我審閱 {device}{os} 上「{tier}」分類（{n} 個未鎖定套件）。請分類成 worth_delete（值得刪除）、optional（視需求）與 keep（建議保留），執行 debloat_helper.py lazy --apply-plan 寫入 decisions.json 與 review.json（包含 i18n["{lang}"]），並告訴我哪些值得刪、哪些不建議刪。\n\n套件清單：\n{list}',
+      toastCopiedLazy: '已複製懶人模式提示詞（{tier}，{n} 個套件）'
     },
     'zh-CN': {
       name: '简体中文',
@@ -542,7 +555,13 @@
       toastLoadedAskResults: '已加载 AI 询问结果（{n} 项）',
       btnRescan: '↻ 重新扫描',
       btnRescanning: '扫描中...',
-      toastRescanned: '重新扫描完成：目前共 {n} 个包'
+      toastRescanned: '重新扫描完成：目前共 {n} 个包',
+      btnLazyMode: '懒人模式 — 让 AI 审阅「{tier}」（{n}）',
+      lazyModalTitle: '懒人模式提示词 — {tier}（{n} 个应用包）',
+      lazyEmpty: '此分类没有可审阅的未锁定应用包。',
+      lazyCopyPrompt: '复制提示词',
+      lazyPrompt: '懒人模式（{lang}）：请用{langName}回复，帮我审阅 {device}{os} 上「{tier}」分类（{n} 个未锁定应用包）。请分类为 worth_delete（值得删除）、optional（按需保留）与 keep（建议保留），运行 debloat_helper.py lazy --apply-plan 写入 decisions.json 与 review.json（包含 i18n["{lang}"]），并告诉我哪些值得删、哪些不建议删。\n\n应用包列表：\n{list}',
+      toastCopiedLazy: '已复制懒人模式提示词（{tier}，{n} 个应用包）'
     },
     ja: {
       name: '日本語',
@@ -1062,6 +1081,7 @@
     $('btnAskResult').style.display = askResCount > 0 ? '' : 'none';
     $('btnAskResult').textContent = t('askResultBtn', { n: askResCount });
     $('btnReview').textContent = t('btnReview');
+    updateLazyBtn();
     $('searchInput').placeholder = t('searchPlaceholder');
     $('emptyState').innerHTML = t('emptyViewer');
     $('cDescTitle').textContent = t('descTitle');
@@ -2117,6 +2137,69 @@
       btn.textContent = t('btnRescan');
     }
   };
+  function getLazyTargets() {
+    const tier = state.tier || 'delete';
+    const tierLabel = t('tiers')?.[tier] || tier;
+    const list = state.allPkgs.filter((p) => {
+      if (p.locked || p.removal === 'unsafe') return false;
+      if (tier === 'all') return true;
+      return (p.removal || 'unlisted') === tier;
+    });
+    return { tier, tierLabel, list };
+  }
+
+  function updateLazyBtn() {
+    const btn = $('btnLazyMode');
+    if (!btn) return;
+    const { tierLabel, list } = getLazyTargets();
+    btn.textContent = t('btnLazyMode', { tier: tierLabel, n: list.length });
+    btn.disabled = list.length === 0;
+  }
+
+  async function openLazyModal() {
+    const { tier, tierLabel, list } = getLazyTargets();
+    if (!list.length) { toast(t('lazyEmpty'), true); return; }
+    const dev = state.scan?.device || {};
+    const phone = dev.marketname || dev.model || 'Android phone';
+    const os = dev.hyperos ? ` (${dev.hyperos})` : (dev.android_version ? ` (Android ${dev.android_version})` : '');
+    const lang = state.lang || 'en';
+    const langName = UI_STRINGS[lang]?.name || lang;
+    const pkgLines = list.map((p) => `- ${p.id} (${locPkg(p).label || p.id})`).join('\n');
+    const prompt = t('lazyPrompt', {
+      lang,
+      langName,
+      tier: tierLabel,
+      n: list.length,
+      device: phone,
+      os,
+      list: pkgLines,
+    });
+    try { await navigator.clipboard.writeText(prompt); } catch (_) {}
+    toast(t('toastCopiedLazy', { tier: tierLabel, n: list.length }));
+
+    $('modalTitle').textContent = t('lazyModalTitle', { tier: tierLabel, n: list.length });
+    const body = $('modalBody');
+    body.innerHTML = '';
+    const ta = document.createElement('textarea');
+    ta.readOnly = true;
+    ta.value = prompt;
+    ta.style.cssText = 'width:100%; min-height:220px; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:10px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; line-height:1.45; resize:vertical;';
+    body.appendChild(ta);
+
+    const foot = $('modalFoot');
+    foot.innerHTML = '';
+    const copyBtn = document.createElement('button');
+    copyBtn.className = 'btn-primary';
+    copyBtn.textContent = t('lazyCopyPrompt');
+    copyBtn.onclick = async () => {
+      try { await navigator.clipboard.writeText(prompt); } catch (_) {}
+      toast(t('toastCopiedLazy', { tier: tierLabel, n: list.length }));
+    };
+    foot.appendChild(copyBtn);
+    $('reviewModal').classList.add('show');
+  }
+
+  $('btnLazyMode').onclick = openLazyModal;
   $('btnLoadJson').onclick = () => $('fileInput').click();
   $('fileInput').onchange = (e) => handleFiles(e.target.files);
   $('btnAskQueue').onclick = openAskModal;

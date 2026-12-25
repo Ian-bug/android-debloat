@@ -716,6 +716,153 @@ def cmd_scan(args):
     print(json.dumps(compact, indent=2, ensure_ascii=False))
 
 
+def _normalize_lazy_entry(val):
+    if isinstance(val, str):
+        return {"reason": val.strip()}
+    if isinstance(val, dict):
+        return dict(val)
+    return {"reason": str(val).strip()}
+
+
+def cmd_lazy(args):
+    run_dir = Path(args.dir).resolve()
+    scan_file = run_dir / "scan.json"
+    if not scan_file.exists():
+        raise RuntimeError(f"scan.json not found in {run_dir}. Run `scan --dir {run_dir}` first.")
+    report = json.loads(scan_file.read_text(encoding="utf-8"))
+    raw_pkgs = report.get("packages", {})
+    if isinstance(raw_pkgs, dict):
+        pkgs = []
+        for tier_name, tier_list in raw_pkgs.items():
+            if isinstance(tier_list, list):
+                for item in tier_list:
+                    if isinstance(item, dict):
+                        pkgs.append(item if item.get("removal") else {**item, "removal": tier_name})
+    else:
+        pkgs = [p for p in raw_pkgs if isinstance(p, dict)]
+    by_id = {p["id"]: p for p in pkgs}
+
+    if args.apply_plan:
+        plan_path = Path(args.apply_plan)
+        plan = json.loads(plan_path.read_text(encoding="utf-8"))
+        mode = args.mode or plan.get("mode", "uninstall")
+        if mode not in ("uninstall", "disable"):
+            mode = "uninstall"
+
+        worth_delete = plan.get("worth_delete", {}) or {}
+        optional = plan.get("optional", {}) or {}
+        keep = plan.get("keep", {}) or {}
+
+        delete_ids = []
+        keep_ids = []
+        skipped_locked = []
+        skipped_unknown = []
+        reviews = {}
+
+        def process_bucket(bucket, default_risk, target_list, recommend=None):
+            for pkg_id, raw_val in bucket.items():
+                pkg = by_id.get(pkg_id)
+                if not pkg:
+                    skipped_unknown.append(pkg_id)
+                    continue
+                if pkg.get("locked") or pkg.get("removal") == "unsafe":
+                    if target_list is delete_ids:
+                        skipped_locked.append(pkg_id)
+                        continue
+                entry = _normalize_lazy_entry(raw_val)
+                rev = {
+                    "risk": entry.get("risk", default_risk),
+                    "reason": entry.get("reason", ""),
+                }
+                if recommend and "recommend" not in entry:
+                    rev["recommend"] = recommend
+                elif "recommend" in entry:
+                    rev["recommend"] = entry["recommend"]
+                if isinstance(entry.get("i18n"), dict):
+                    rev["i18n"] = entry["i18n"]
+                reviews[pkg_id] = rev
+                if pkg_id not in target_list:
+                    target_list.append(pkg_id)
+
+        process_bucket(worth_delete, "safe", delete_ids, recommend="delete")
+        process_bucket(optional, "caution", keep_ids)
+        process_bucket(keep, "caution", keep_ids)
+
+        # Ensure no overlap (keep wins if listed in both)
+        keep_set = set(keep_ids)
+        delete_ids = [pid for pid in delete_ids if pid not in keep_set]
+
+        decisions_out = {
+            "mode": mode,
+            "generated_by": "lazy_mode",
+            "delete": sorted(delete_ids),
+            "keep": sorted(keep_ids),
+        }
+        review_out = {
+            "mode": "lazy_mode",
+            "summary": {
+                "worth_delete": len(decisions_out["delete"]),
+                "optional": len([pid for pid in optional if pid in by_id]),
+                "keep": len([pid for pid in keep if pid in by_id]),
+                "skipped_locked": len(skipped_locked),
+                "skipped_unknown": len(skipped_unknown),
+            },
+            "reviews": reviews,
+        }
+        (run_dir / "decisions.json").write_text(
+            json.dumps(decisions_out, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+        (run_dir / "review.json").write_text(
+            json.dumps(review_out, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+        print(
+            json.dumps(
+                {
+                    "decisions_path": str(run_dir / "decisions.json"),
+                    "review_path": str(run_dir / "review.json"),
+                    "mode": mode,
+                    "worth_delete": len(decisions_out["delete"]),
+                    "optional": len([pid for pid in optional if pid in by_id]),
+                    "keep": len([pid for pid in keep if pid in by_id]),
+                    "skipped_locked": skipped_locked,
+                    "skipped_unknown": skipped_unknown,
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+        return
+
+    wanted_tiers = [t.strip().lower() for t in (args.tier or "delete,replace,caution,unlisted").split(",") if t.strip()]
+    groups = {t: [] for t in wanted_tiers}
+    locked_count = 0
+    for p in pkgs:
+        if p.get("locked") or p.get("removal") == "unsafe":
+            locked_count += 1
+            continue
+        tier = (p.get("removal") or "unlisted").lower()
+        if tier not in groups:
+            continue
+        desc = (p.get("description") or "").replace("\n", " ").strip()
+        if len(desc) > 120:
+            desc = desc[:117] + "..."
+        flag = " [disabled]" if p.get("disabled") else ""
+        groups[tier].append(f"{p['id']} | {p.get('label', '')}{flag} | {desc}")
+
+    info = report.get("device", {})
+    out = {
+        "device": {
+            "marketname": info.get("marketname"),
+            "model": info.get("model"),
+            "android_version": info.get("android_version"),
+            "hyperos": info.get("hyperos"),
+        },
+        "locked_skipped": locked_count,
+        "tiers": groups,
+    }
+    print(json.dumps(out, indent=2, ensure_ascii=False))
+
+
 def cmd_backup(args):
     backup_dir, all_count, dis_count = create_backup(
         args.out_dir, packages=args.packages or None, mode=args.mode
@@ -1032,6 +1179,13 @@ def main():
     p_scan.add_argument("--offline", action="store_true", help="Reuse existing scan.json instead of querying ADB")
     p_scan.add_argument("--full-stdout", action="store_true", help="Print full JSON report to stdout")
     p_scan.set_defaults(func=cmd_scan)
+
+    p_lazy = sub.add_parser("lazy", help="Compact digest & plan writer for AI-categorized Lazy Mode")
+    p_lazy.add_argument("--dir", required=True, help="Run directory containing scan.json")
+    p_lazy.add_argument("--tier", default="delete,replace,caution,unlisted", help="Comma-separated tiers to digest")
+    p_lazy.add_argument("--apply-plan", help="Path to lazy plan JSON to write decisions.json + review.json")
+    p_lazy.add_argument("--mode", choices=("uninstall", "disable"), default=None)
+    p_lazy.set_defaults(func=cmd_lazy)
 
     p_backup = sub.add_parser("backup", help="Create timestamped package backup")
     p_backup.add_argument("--out-dir", default="debloat-backups")

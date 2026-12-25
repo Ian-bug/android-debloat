@@ -18,7 +18,7 @@ Secondary cross-check:
 
 ## Bundled Files
 
-- `scripts/debloat_helper.py` — Python stdlib helper (+ `curl` fallback) with `fetch`, `info`, `scan`, `panel`, `backup`, and `apply`.
+- `scripts/debloat_helper.py` — Python stdlib helper (+ `curl` fallback) with `fetch`, `info`, `scan`, `lazy`, `panel`, `backup`, and `apply`.
 - `assets/panel_template.html` — self-contained single-file web panel template. Works both served by `debloat_helper.py panel` and standalone over `file://` (`scan.js` + drag-and-drop JSONs).
 
 Lists are cached in `~/.cache/android-debloat/` (7-day TTL).
@@ -75,6 +75,40 @@ To translate package `label`, `description`, and `warning` for a user's language
    Pass `--offline` to reuse an existing `./debloat-run/scan.json` without needing the phone connected.
 2. If `./debloat-run/untranslated.<lang>.json` is created, translate every entry's `label`, `description`, and `warning` into `./debloat-run/descriptions.<lang>.json` (keep technical terms like `ADB`, `WebView`, `RRO`, `VoLTE`, `Passkey`, `HyperOS` intact; for >50 packages, split into chunks and delegate to parallel `flash` subagents to keep main context lean).
 3. Re-run `scan --dir ./debloat-run --lang <lang> --offline` to embed translations into `scan.json`/`scan.js`, delete the stale `untranslated.<lang>.json`, and update the global i18n cache.
+
+### Lazy Mode (AI categorizes for you)
+
+Use when the user wants **lazy mode**, clicks the **Lazy Mode** button in the web panel (which copies a language-aware prompt for the selected category), asks the AI to categorize packages, or asks *"what's worth deleting and what isn't?"* instead of reviewing one by one.
+
+1. Generate a compact digest of unlocked packages (skips `CRITICAL_PROTECTED` and `unsafe`):
+   ```bash
+   python3 <skill-dir>/scripts/debloat_helper.py lazy --dir ./debloat-run
+   ```
+   Pass `--tier delete,replace` if the user wants only the safest quick wins.
+2. Categorize every reviewed package for the identified phone and OS skin into 3 buckets:
+   - `worth_delete` — telemetry, ads, duplicate/unused bloatware; safe and worthwhile to remove.
+   - `optional` — depends on user habits (e.g. Android Auto, Mi Share, backup agents, cloud sync). Default is **keep**.
+   - `keep` — useful features, zero-benefit removals, or anything risky (`"risk": "danger"` for break hazards).
+3. Write `./debloat-run/lazy_plan.json` (each value is a short reason string or `{"reason": "...", "risk": "...", "i18n": {"<lang>": "..."}}`), then apply the plan to generate `decisions.json` and `review.json`:
+   ```json
+   {
+     "mode": "uninstall",
+     "worth_delete": {
+       "com.example.ads": "Ad/telemetry daemon; safe and reduces background wakeups."
+     },
+     "optional": {
+       "com.example.auto": "Keep if you use Android Auto."
+     },
+     "keep": {
+       "com.example.camext": "Exposes HDR/Night/Bokeh to third-party camera apps."
+     }
+   }
+   ```
+   ```bash
+   python3 <skill-dir>/scripts/debloat_helper.py lazy --dir ./debloat-run --apply-plan ./debloat-run/lazy_plan.json
+   ```
+4. **Always respond in the user's language** (matching the prompt's language or panel `lang`). Present a concise categorized summary table in chat (**Worth Deleting**, **Optional**, **Keep**) with one-line reasons, and include `i18n["<lang>"]` in `review.json` when non-English so the web panel badges match. Mention that the pre-filled choices and badges are also viewable in the web panel (`panel.html`).
+5. **Wait for explicit user confirmation** before running `apply` (step 6). Let the user approve as-is (*"go ahead"*) or tweak (*"also delete X, keep Y"*).
 
 ### 3. Open the web review panel
 
