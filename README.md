@@ -21,7 +21,7 @@
 | Feature | What it does |
 | :--- | :--- |
 | **Token-saving scan** | Filters bloatware lists to only packages installed on your phone and prints a compact summary (<2 KB). |
-| **Zero-dependency web panel** | Single-file HTML template (`assets/panel_template.html`) served locally or opened directly over `file://` with drag-and-drop JSONs. |
+| **Zero-dependency web panel** | Single-file Material 3 Expressive HTML template (`assets/panel_template.html`) with Light/Dark themes (`light-dark()`), native `<dialog>` & `popover` snackbars, served locally or opened over `file://` with drag-and-drop JSONs. |
 | **Lazy Mode** | Pick any category tab in the web panel and hit **Lazy Mode** to copy a language-aware AI review prompt, or run `debloat_helper.py lazy` directly. AI groups packages into **Worth Deleting**, **Optional**, and **Keep**, writes `decisions.json` + `review.json` (with `i18n`), and replies in your language. |
 | **Ask AI & Review loop** | Queue questions into `questions.json`, review answers in the **Ask AI Result** popup (`ask_results.json`), and get a pre-apply AI review (`review.json`) covering **both** `delete` and `keep`. |
 | **Reversible & backed up** | Creates a timestamped backup with an executable `restore.sh` before every run. Uses `pm uninstall --user 0` with automatic `pm disable-user --user 0` fallback when an OS blocks uninstall (`[-1000]`). |
